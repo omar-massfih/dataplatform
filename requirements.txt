@@ -1,0 +1,3 @@
+# dlt (data load tool) — https://dlthub.com
+# duckdb extra gives you a zero-setup local destination to experiment against.
+dlt[duckdb]>=1.0
