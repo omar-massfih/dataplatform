@@ -61,14 +61,24 @@ extras:
   used only by `orchestrator.py` — `run.py` ignores it.
 - **`enabled: true`** opts a source into `orchestrator.py` scheduling — it
   defaults to `false`, so a source is skipped until explicitly enabled.
+- **`silver`** (in the `source` block, alongside `resource_defaults`) adds a
+  cleaned second table, computed in the same pipeline run via a
+  [`dlt.transformer`](https://dlthub.com/docs/general-usage/resource#process-resources-with-dlttransformer)
+  chained off each bronze resource — no extra schedule, no re-reading from
+  Postgres. `table_name` is required; `require_fields` (dotted paths, e.g.
+  `data.instant.details.air_temperature`) drops rows missing them;
+  `write_disposition`/`primary_key` default to `resource_defaults`' values.
 
 ### weather — met.no locationforecast
 
 `sources/weather.yaml` loads the hourly forecast for Oslo and Lørenskog from the
 [Norwegian Meteorological Institute](https://api.met.no/weatherapi/locationforecast/2.0/documentation)
-into `met_no.forecast`, one row per `(location, time)`, merged so re-runs refresh
-the forecast in place. met.no's Terms of Service require a **unique, identifying
-`User-Agent`** (set in the YAML `client.headers`) — requests without one get `403`.
+into `met_no.forecast` (bronze), one row per `(location, time)`, merged so
+re-runs refresh the forecast in place. It also declares `silver`, so every run
+loads a second, cleaned table — `met_no.forecast_silver` — dropping any row
+missing an air temperature reading. met.no's Terms of Service require a
+**unique, identifying `User-Agent`** (set in the YAML `client.headers`) —
+requests without one get `403`.
 
 ## Credentials
 

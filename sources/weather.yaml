@@ -15,6 +15,9 @@ source:
     table_name: forecast
     write_disposition: merge
     primary_key: [location, time]
+  silver:
+    table_name: forecast_silver
+    require_fields: [data.instant.details.air_temperature]
   resources:
     - name: oslo
       endpoint:
