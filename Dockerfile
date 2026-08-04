@@ -10,4 +10,4 @@ COPY . .
 RUN chown -R app /app
 USER app
 
-CMD ["python", "run.py"]
+CMD ["python", "orchestrator.py"]

@@ -2,6 +2,8 @@ type: rest_api
 pipeline_name: weather
 destination: postgres
 dataset_name: met_no
+schedule: "*/15 * * * *" # every 15 minutes
+enabled: true
 
 source:
   client:

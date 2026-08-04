@@ -1,17 +1,16 @@
 """Runner for config-driven dlt pipelines.
 
 Each source is a YAML file under sources/ with a `type` selecting a builder in
-builders/ (currently only `rest_api`). Run one config, or every sources/*.yaml:
+builders/ (currently only `rest_api`). Pass one or more config paths explicitly:
 
     python run.py sources/weather.yaml
-    python run.py                    # all sources/*.yaml
+    python run.py sources/weather.yaml sources/other.yaml
 
 Destination comes from DLT_DESTINATION, or the config's `destination` field;
 credentials come from DESTINATION__POSTGRES__CREDENTIALS.
 """
 from __future__ import annotations
 
-import glob
 import os
 import sys
 
@@ -19,8 +18,6 @@ import dlt
 import yaml
 
 from builders import BUILDERS
-
-SOURCES_DIR = os.path.join(os.path.dirname(__file__), "sources")
 
 
 def run_config(path: str) -> None:
@@ -46,9 +43,9 @@ def run_config(path: str) -> None:
 
 
 def main(argv: list[str]) -> None:
-    paths = argv[1:] or sorted(glob.glob(os.path.join(SOURCES_DIR, "*.yaml")))
+    paths = argv[1:]
     if not paths:
-        sys.exit("no source configs found under sources/")
+        sys.exit("usage: python run.py <source.yaml> [more.yaml ...]")
     for path in paths:
         run_config(path)
 

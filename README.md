@@ -15,11 +15,12 @@ pip install -r requirements.txt
 ## Layout
 
 ```
-run.py       generic runner — loads a source YAML, dispatches on `type`, runs dlt
-builders/    one module per source type (rest_api, …); registered in BUILDERS
-sources/     one declarative YAML per source (the actual pipeline definitions)
-Dockerfile   image used to run pipelines in-cluster
-.github/     CI — build image → ghcr, then bump the deploying repo's image tag
+run.py          generic runner — loads a source YAML, dispatches on `type`, runs dlt
+orchestrator.py runs forever, firing each source on its YAML `schedule` (cron)
+builders/       one module per source type (rest_api, …); registered in BUILDERS
+sources/        one declarative YAML per source (the actual pipeline definitions)
+Dockerfile      image used to run the orchestrator in-cluster
+.github/        CI — build image → ghcr, then bump the deploying repo's image tag
 ```
 
 ## Quickstart
@@ -42,17 +43,23 @@ run by one generic runner — `run.py`. Adding a source (or another location) is
 YAML edit, no new Python.
 
 ```sh
-python run.py sources/weather.yaml   # one source
-python run.py                        # every sources/*.yaml
+python run.py sources/weather.yaml                       # one source, once
+python run.py sources/weather.yaml sources/other.yaml     # several, once
+python orchestrator.py                                    # every sources/*.yaml, on its schedule, forever
 ```
 
 Each YAML sets a `type` (selects a builder in `builders/` — currently only
-`rest_api`), `pipeline_name`, `destination`, `dataset_name`, and a `source` block
-(client, `resource_defaults`, `resources`). Two runner-specific extras:
+`rest_api`), `pipeline_name`, `destination`, `dataset_name`, `schedule`, and a
+`source` block (client, `resource_defaults`, `resources`). A few runner-specific
+extras:
 
 - **`add_fields`** on a resource injects constant columns the API doesn't return.
 - **`destination`** sets the dlt destination (`DLT_DESTINATION` overrides it);
   Postgres credentials come from `DESTINATION__POSTGRES__CREDENTIALS`.
+- **`schedule`** is a standard 5-field cron expression (e.g. `"*/15 * * * *"`),
+  used only by `orchestrator.py` — `run.py` ignores it.
+- **`enabled: true`** opts a source into `orchestrator.py` scheduling — it
+  defaults to `false`, so a source is skipped until explicitly enabled.
 
 ### weather — met.no locationforecast
 
@@ -68,13 +75,14 @@ dlt reads the Postgres connection string from the `DESTINATION__POSTGRES__CREDEN
 env var (a libpq DSN) — so nothing here is tied to a specific host, cluster, or
 deployment. Point it at any Postgres; see `.env.example`.
 
-Where the pipeline runs and where its credentials come from is a deployment concern
-owned elsewhere — e.g. a scheduled CronJob with the DSN injected from a Kubernetes
-Secret.
+Where the pipeline runs is `orchestrator.py` (the Dockerfile's default command),
+a single long-running process that fires each source on its own `schedule`.
+Credentials still come in from outside — e.g. injected from a Kubernetes Secret
+into the Deployment running the image.
 
 ## Notes
 
-- Declarative source configs go in `sources/`; `run.py` is the runner that executes them.
+- Declarative source configs go in `sources/`; `run.py` runs them once, `orchestrator.py` runs them on schedule.
 - Credentials come from env (`DESTINATION__POSTGRES__CREDENTIALS`) — never commit them; `.env` is git-ignored.
 - dlt's local working state (`.dlt/pipelines/`) is git-ignored.
 

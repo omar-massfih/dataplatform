@@ -2,3 +2,5 @@
 dlt[postgres]>=1.0
 # YAML source configs under sources/
 pyyaml>=6
+# cron scheduling for orchestrator.py
+apscheduler>=3,<4
