@@ -4,13 +4,12 @@ __pycache__/
 .venv/
 venv/
 
+# Credentials
+.env
+
 # dlt
-# Keep .dlt/config.toml, but NEVER commit credentials.
 .dlt/secrets.toml
-# dlt local working state + pipeline load packages
 .dlt/pipelines/
-*.duckdb
-*.duckdb.wal
 
 # OS / editor
 .DS_Store
