@@ -1,0 +1,31 @@
+type: rest_api
+pipeline_name: github_issues
+destination: postgres
+dataset_name: github
+schedule: "0 * * * *" # hourly
+enabled: true
+
+source:
+  client:
+    base_url: https://api.github.com/repos/dlt-hub/dlt/
+    headers:
+      User-Agent: "ingest-dlt/0.1 (+https://github.com/omar-massfih/ingest; me@omarmassfih.no)"
+      Accept: application/vnd.github+json
+    paginator:
+      type: header_link
+  resource_defaults:
+    table_name: issues
+    write_disposition: merge
+    primary_key: id
+  resources:
+    - name: issues
+      endpoint:
+        path: issues
+        params:
+          state: all
+          sort: updated
+          direction: asc
+          since:
+            type: incremental
+            cursor_path: updated_at
+            initial_value: "2026-07-28T00:00:00Z"

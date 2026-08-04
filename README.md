@@ -80,6 +80,22 @@ missing an air temperature reading. met.no's Terms of Service require a
 **unique, identifying `User-Agent`** (set in the YAML `client.headers`) —
 requests without one get `403`.
 
+This source always does a **full extract** — met.no has no cursor/`since`
+param, it just returns the current rolling forecast window every call — so
+`merge` is doing all the work of keeping `(location, time)` from duplicating.
+
+### github_issues — dlt-hub/dlt issues & PRs
+
+`sources/github_issues.yaml` loads issues and PRs from the
+[dlt-hub/dlt](https://github.com/dlt-hub/dlt) repo into `github.issues`,
+merged on `id`. Unlike weather, this is a genuine **incremental** extract:
+the `since` request param is bound to dlt's `incremental` cursor
+(`cursor_path: updated_at`), so each run only asks GitHub for issues updated
+after the last run's max `updated_at` — no re-fetching the whole issue
+history every time. Pagination uses the explicit `header_link` paginator
+(GitHub's `Link` header), and a `User-Agent` header is set the same way as
+weather's (GitHub requires one too).
+
 ## Credentials
 
 dlt reads the Postgres connection string from the `DESTINATION__POSTGRES__CREDENTIALS`
