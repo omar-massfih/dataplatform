@@ -1,0 +1,2 @@
+# dev-only tooling — not needed in the runtime image
+pre-commit>=4

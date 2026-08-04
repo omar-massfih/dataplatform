@@ -9,7 +9,8 @@ into destinations like Postgres, BigQuery, Snowflake, etc.
 ```sh
 python3 -m venv .venv
 source .venv/bin/activate        # fish: source .venv/bin/activate.fish
-pip install -r requirements.txt
+pip install -r requirements.txt -r requirements-dev.txt
+pre-commit install               # formats Python with ruff on every commit
 ```
 
 ## Layout

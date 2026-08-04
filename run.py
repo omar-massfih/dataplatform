@@ -9,6 +9,7 @@ builders/ (currently only `rest_api`). Pass one or more config paths explicitly:
 Destination comes from DLT_DESTINATION, or the config's `destination` field;
 credentials come from DESTINATION__POSTGRES__CREDENTIALS.
 """
+
 from __future__ import annotations
 
 import os
@@ -28,18 +29,24 @@ def run_config(path: str) -> None:
     if source_type is None:
         sys.exit(f"{path}: missing required 'type' field (have: {', '.join(BUILDERS)})")
     if source_type not in BUILDERS:
-        sys.exit(f"{path}: unknown source type {source_type!r} (have: {', '.join(BUILDERS)})")
+        sys.exit(
+            f"{path}: unknown source type {source_type!r} (have: {', '.join(BUILDERS)})"
+        )
 
     destination = os.getenv("DLT_DESTINATION", cfg.get("destination"))
     if destination is None:
-        sys.exit(f"{path}: missing required 'destination' field (or set DLT_DESTINATION)")
+        sys.exit(
+            f"{path}: missing required 'destination' field (or set DLT_DESTINATION)"
+        )
 
     pipeline = dlt.pipeline(
         pipeline_name=cfg["pipeline_name"],
         destination=destination,
         dataset_name=cfg["dataset_name"],
     )
-    print(f"[{cfg['pipeline_name']}] {pipeline.run(BUILDERS[source_type](cfg['source']))}")
+    print(
+        f"[{cfg['pipeline_name']}] {pipeline.run(BUILDERS[source_type](cfg['source']))}"
+    )
 
 
 def main(argv: list[str]) -> None:

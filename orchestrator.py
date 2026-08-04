@@ -10,6 +10,7 @@ picked up — sources are opt-in, so a missing or false `enabled` is skipped.
 One source failing (bad config, API error, etc.) is logged and does not stop
 the others.
 """
+
 from __future__ import annotations
 
 import glob

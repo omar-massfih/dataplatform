@@ -7,7 +7,9 @@ def _inject(fields: dict):
 
 def build(source_cfg: dict):
     raw_resources = source_cfg.get("resources", [])
-    resources = [{k: v for k, v in res.items() if k != "add_fields"} for res in raw_resources]
+    resources = [
+        {k: v for k, v in res.items() if k != "add_fields"} for res in raw_resources
+    ]
 
     source = rest_api_source({**source_cfg, "resources": resources})
 
