@@ -1,33 +1,60 @@
-type: rest_api
-pipeline_name: weather
-destination: postgres
-dataset_name: met_no
-schedule: "*/15 * * * *" # every 15 minutes
-enabled: true
+pipelines:
+  - pipeline_name: weather
+    type: rest_api
+    destination: postgres
+    dataset_name: met_no
+    schedule: "*/15 * * * *" # every 15 minutes
+    enabled: true
+    source:
+      client: &client
+        base_url: https://api.met.no/weatherapi/locationforecast/2.0/
+        headers:
+          User-Agent: "ingest-dlt/0.1 (+https://github.com/omar-massfih/ingest; me@omarmassfih.no)"
+        paginator: single_page
+      resource_defaults:
+        table_name: forecast
+        write_disposition: merge
+        primary_key: [location, time]
+      silver:
+        table_name: forecast_silver
+        require_fields: [data.instant.details.air_temperature]
+      resources: &resources
+        - name: oslo
+          endpoint:
+            path: compact
+            data_selector: properties.timeseries
+            params: { lat: 59.9139, lon: 10.7522, altitude: 23 }
+          add_fields: { location: Oslo, lat: 59.9139, lon: 10.7522 }
+        - name: lorenskog
+          endpoint:
+            path: compact
+            data_selector: properties.timeseries
+            params: { lat: 59.9267, lon: 10.9647, altitude: 150 }
+          add_fields: { location: Lørenskog, lat: 59.9267, lon: 10.9647 }
 
-source:
-  client:
-    base_url: https://api.met.no/weatherapi/locationforecast/2.0/
-    headers:
-      User-Agent: "ingest-dlt/0.1 (+https://github.com/omar-massfih/ingest; me@omarmassfih.no)"
-    paginator: single_page
-  resource_defaults:
-    table_name: forecast
-    write_disposition: merge
-    primary_key: [location, time]
-  silver:
-    table_name: forecast_silver
-    require_fields: [data.instant.details.air_temperature]
-  resources:
-    - name: oslo
-      endpoint:
-        path: compact
-        data_selector: properties.timeseries
-        params: { lat: 59.9139, lon: 10.7522, altitude: 23 }
-      add_fields: { location: Oslo, lat: 59.9139, lon: 10.7522 }
-    - name: lorenskog
-      endpoint:
-        path: compact
-        data_selector: properties.timeseries
-        params: { lat: 59.9267, lon: 10.9647, altitude: 150 }
-      add_fields: { location: Lørenskog, lat: 59.9267, lon: 10.9647 }
+  - pipeline_name: weather_landing
+    type: rest_api
+    destination: filesystem # lands in the Garage bucket, no Postgres here
+    dataset_name: weather
+    loader_file_format: parquet # not jsonl — real columnar files in the bucket
+    schedule: "*/15 * * * *" # every 15 minutes
+    enabled: true
+    source:
+      client: *client
+      resource_defaults:
+        write_disposition: append # landing keeps every fetch as-is, no dedup
+      resources: *resources
+
+  - pipeline_name: weather_raw
+    type: filesystem_source
+    destination: postgres
+    dataset_name: met_no
+    schedule: "5,20,35,50 * * * *" # offset from weather_landing so files exist first
+    enabled: true
+    source:
+      file_glob: "weather/*/*.parquet"
+      file_format: parquet
+      resource_name: forecast_raw
+      table_name: forecast_raw
+      write_disposition: merge
+      primary_key: [location, time]

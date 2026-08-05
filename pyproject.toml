@@ -1,0 +1,22 @@
+[project]
+name = "ingest"
+version = "0.1.0"
+description = "Config-driven dlt pipelines (bronze/silver), scheduled by an orchestrator."
+requires-python = ">=3.13"
+dependencies = [
+    # parquet: weather_landing writes Parquet, not the filesystem destination's jsonl default
+    "dlt[postgres,filesystem,parquet]>=1.0",
+    "pyyaml>=6",
+    "apscheduler>=3,<4",
+]
+
+[dependency-groups]
+dev = [
+    # duckdb: zero-setup destination for tests (prod image stays postgres-only)
+    "dlt[duckdb]>=1.0",
+    "pytest>=8",
+    "pre-commit>=4",
+]
+
+[tool.uv]
+package = false

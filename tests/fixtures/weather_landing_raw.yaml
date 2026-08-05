@@ -1,0 +1,36 @@
+# Self-contained fixture for the landing/raw integration test — uses local file://
+# storage (via DESTINATION__FILESYSTEM__BUCKET_URL / SOURCES__FILESYSTEM__BUCKET_URL
+# env vars the test sets) instead of a real S3-compatible bucket, so it stays hermetic.
+pipelines:
+  - pipeline_name: weather_landing_test
+    type: rest_api
+    destination: filesystem
+    dataset_name: weather
+    loader_file_format: parquet
+    source:
+      client:
+        base_url: https://api.met.no/weatherapi/locationforecast/2.0/
+        headers:
+          User-Agent: "ingest-dlt/0.1 (+https://github.com/omar-massfih/ingest; me@omarmassfih.no)"
+        paginator: single_page
+      resource_defaults:
+        write_disposition: append
+      resources:
+        - name: oslo
+          endpoint:
+            path: compact
+            data_selector: properties.timeseries
+            params: { lat: 59.9139, lon: 10.7522, altitude: 23 }
+          add_fields: { location: Oslo, lat: 59.9139, lon: 10.7522 }
+
+  - pipeline_name: weather_raw_test
+    type: filesystem_source
+    destination: duckdb
+    dataset_name: met_no
+    source:
+      file_glob: "weather/*/*.parquet"
+      file_format: parquet
+      resource_name: forecast_raw
+      table_name: forecast_raw
+      write_disposition: merge
+      primary_key: [location, time]

@@ -1,3 +1,3 @@
-from . import rest_api
+from . import filesystem_source, rest_api
 
-BUILDERS = {"rest_api": rest_api.build}
+BUILDERS = {"rest_api": rest_api.build, "filesystem_source": filesystem_source.build}

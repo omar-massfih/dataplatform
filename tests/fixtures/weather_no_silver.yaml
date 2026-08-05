@@ -1,0 +1,23 @@
+# Fixture: a rest_api pipeline WITHOUT a `silver` block — proves no *_silver table
+# is produced when silver isn't configured. met.no (no auth) keeps it reliable.
+type: rest_api
+pipeline_name: weather_no_silver_test
+destination: duckdb
+dataset_name: met_no
+source:
+  client:
+    base_url: https://api.met.no/weatherapi/locationforecast/2.0/
+    headers:
+      User-Agent: "ingest-dlt/0.1 (+https://github.com/omar-massfih/ingest; me@omarmassfih.no)"
+    paginator: single_page
+  resource_defaults:
+    table_name: forecast
+    write_disposition: merge
+    primary_key: [location, time]
+  resources:
+    - name: oslo
+      endpoint:
+        path: compact
+        data_selector: properties.timeseries
+        params: { lat: 59.9139, lon: 10.7522, altitude: 23 }
+      add_fields: { location: Oslo, lat: 59.9139, lon: 10.7522 }

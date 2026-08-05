@@ -7,18 +7,19 @@ into destinations like Postgres, BigQuery, Snowflake, etc.
 ## Setup
 
 ```sh
-python3 -m venv .venv
-source .venv/bin/activate        # fish: source .venv/bin/activate.fish
-pip install -r requirements.txt -r requirements-dev.txt
+uv sync                          # create .venv from uv.lock (runtime + dev groups)
 pre-commit install               # formats Python with ruff on every commit
 ```
+
+Run things with `uv run` (no manual venv activation needed), e.g.
+`uv run pytest` or `uv run python run.py sources/weather.yaml`.
 
 ## Layout
 
 ```
 run.py          generic runner — loads a source YAML, dispatches on `type`, runs dlt
-orchestrator.py runs forever, firing each source on its YAML `schedule` (cron)
-builders/       one module per source type (rest_api, …); registered in BUILDERS
+orchestrator.py runs forever, firing each pipeline on its YAML `schedule` (cron)
+builders/       one module per source type (rest_api, filesystem_source); in BUILDERS
 sources/        one declarative YAML per source (the actual pipeline definitions)
 Dockerfile      image used to run the orchestrator in-cluster
 .github/        CI — build image → ghcr, then bump the deploying repo's image tag
@@ -30,8 +31,8 @@ Point at a Postgres and run the bundled weather source:
 
 ```sh
 export DESTINATION__POSTGRES__CREDENTIALS="postgresql://user:pass@localhost:5432/mydb"
-python run.py sources/weather.yaml
-dlt pipeline weather show          # inspect what landed
+uv run python run.py sources/weather.yaml
+uv run dlt pipeline weather show   # inspect what landed
 ```
 
 New to dlt? `dlt init <source> postgres` scaffolds a verified source to explore.
@@ -44,45 +45,82 @@ run by one generic runner — `run.py`. Adding a source (or another location) is
 YAML edit, no new Python.
 
 ```sh
-python run.py sources/weather.yaml                       # one source, once
-python run.py sources/weather.yaml sources/other.yaml     # several, once
-python orchestrator.py                                    # every sources/*.yaml, on its schedule, forever
+uv run python run.py sources/weather.yaml                       # one file, once
+uv run python run.py sources/weather.yaml sources/other.yaml    # several, once
+uv run python orchestrator.py                                   # every pipeline, on its schedule, forever
 ```
 
-Each YAML sets a `type` (selects a builder in `builders/` — currently only
-`rest_api`), `pipeline_name`, `destination`, `dataset_name`, `schedule`, and a
-`source` block (client, `resource_defaults`, `resources`). A few runner-specific
+A source file is either a single pipeline config at the top level, or a
+`pipelines:` list of several — used when stages genuinely can't share one
+`dlt.pipeline()` run (different destinations, e.g. a landing stage writing
+files vs. a raw stage loading a database). `run.py` runs every pipeline in
+a file, in order; `orchestrator.py` schedules each one as its own
+independent job, since stages like this often need different cadences.
+
+Each pipeline config sets a `type` (selects a builder in `builders/` —
+`rest_api` or `filesystem_source`), `pipeline_name`, `destination`,
+`dataset_name`, `schedule`, and a `source` block. A few runner-specific
 extras:
 
-- **`add_fields`** on a resource injects constant columns the API doesn't return.
-- **`destination`** sets the dlt destination (`DLT_DESTINATION` overrides it);
+- **`add_fields`** on a `rest_api` resource injects constant columns the API
+  doesn't return.
+- **`destination`** sets the dlt destination (`DLT_DESTINATION` overrides it
+  for every pipeline in a file — used by the test suite to substitute DuckDB);
   Postgres credentials come from `DESTINATION__POSTGRES__CREDENTIALS`.
 - **`schedule`** is a standard 5-field cron expression (e.g. `"*/15 * * * *"`),
   used only by `orchestrator.py` — `run.py` ignores it.
-- **`enabled: true`** opts a source into `orchestrator.py` scheduling — it
-  defaults to `false`, so a source is skipped until explicitly enabled.
-- **`silver`** (in the `source` block, alongside `resource_defaults`) adds a
-  cleaned second table, computed in the same pipeline run via a
+- **`enabled: true`** opts a pipeline into `orchestrator.py` scheduling — it
+  defaults to `false`, so a pipeline is skipped until explicitly enabled.
+- **`silver`** (in a `rest_api` `source` block, alongside `resource_defaults`)
+  adds a cleaned second table, computed in the same pipeline run via a
   [`dlt.transformer`](https://dlthub.com/docs/general-usage/resource#process-resources-with-dlttransformer)
   chained off each bronze resource — no extra schedule, no re-reading from
   Postgres. `table_name` is required; `require_fields` (dotted paths, e.g.
   `data.instant.details.air_temperature`) drops rows missing them;
   `write_disposition`/`primary_key` default to `resource_defaults`' values.
+- **`filesystem_source`** (`builders/filesystem_source.py`) reads files back
+  from a bucket via dlt's [`filesystem` verified source](https://dlthub.com/docs/dlt-ecosystem/verified-sources/filesystem)
+  (`sources.filesystem.filesystem() | read_jsonl()` or `| read_parquet()`) and
+  loads them into another destination. Its `source` block takes `file_glob`,
+  `file_format` (`jsonl`, the default, or `parquet` — must match what wrote
+  the files), `resource_name`, and the usual `table_name`/`write_disposition`/
+  `primary_key` hints. Reads from `SOURCES__FILESYSTEM__*` env vars — a
+  **different config namespace** than a `destination: filesystem` pipeline's
+  `DESTINATION__FILESYSTEM__*`, even when both point at the same bucket.
+- **`loader_file_format`** on a pipeline (e.g. `parquet`) overrides the
+  destination's default file format (`filesystem`'s default is `jsonl`).
+  `weather_landing` sets this to `parquet` — real columnar files in the
+  bucket, not just gzipped JSON lines — which needs the `dlt[parquet]` extra
+  (pyarrow).
 
 ### weather — met.no locationforecast
 
 `sources/weather.yaml` loads the hourly forecast for Oslo and Lørenskog from the
-[Norwegian Meteorological Institute](https://api.met.no/weatherapi/locationforecast/2.0/documentation)
-into `met_no.forecast` (bronze), one row per `(location, time)`, merged so
-re-runs refresh the forecast in place. It also declares `silver`, so every run
-loads a second, cleaned table — `met_no.forecast_silver` — dropping any row
-missing an air temperature reading. met.no's Terms of Service require a
-**unique, identifying `User-Agent`** (set in the YAML `client.headers`) —
-requests without one get `403`.
+[Norwegian Meteorological Institute](https://api.met.no/weatherapi/locationforecast/2.0/documentation).
+It's a `pipelines:` file with three entries, demonstrating two different ways
+of getting the same API into Postgres:
 
-This source always does a **full extract** — met.no has no cursor/`since`
-param, it just returns the current rolling forecast window every call — so
-`merge` is doing all the work of keeping `(location, time)` from duplicating.
+1. **`weather`** — direct: API → `met_no.forecast` (bronze, merged on
+   `(location, time)`) → `met_no.forecast_silver` (cleaned, same run, via
+   `silver`, dropping rows missing an air temperature reading).
+2. **`weather_landing`** — API → `destination: filesystem`, landing every
+   fetch as-is (`write_disposition: append`, no dedup) into an S3-compatible
+   bucket. Nothing reaches Postgres from this pipeline.
+3. **`weather_raw`** — `type: filesystem_source`, reads `weather_landing`'s
+   files back (`file_glob: "weather/*/*.jsonl.gz"`) and merges them into
+   `met_no.forecast_raw` on `(location, time)`. Scheduled a few minutes after
+   `weather_landing` so files exist first.
+
+(2)+(3) are the **landing → raw** path: real files landing in object storage
+before anything reaches a database, as opposed to (1)'s direct load. See
+`DESTINATION__FILESYSTEM__*`/`SOURCES__FILESYSTEM__*` under Credentials for
+what backs the bucket.
+
+met.no's Terms of Service require a **unique, identifying `User-Agent`** (set
+in the YAML `client.headers`) — requests without one get `403`. This source
+always does a **full extract** — met.no has no cursor/`since` param, it just
+returns the current rolling forecast window every call — so `merge` is doing
+all the work of keeping `(location, time)` from duplicating in both (1) and (3).
 
 ### github_issues — dlt-hub/dlt issues & PRs
 
@@ -101,6 +139,24 @@ weather's (GitHub requires one too).
 dlt reads the Postgres connection string from the `DESTINATION__POSTGRES__CREDENTIALS`
 env var (a libpq DSN) — so nothing here is tied to a specific host, cluster, or
 deployment. Point it at any Postgres; see `.env.example`.
+
+The landing/raw pipelines need an S3-compatible bucket, configured the same
+env-var way — but note the **two separate namespaces** for the same bucket:
+
+- `DESTINATION__FILESYSTEM__BUCKET_URL` / `..._CREDENTIALS__AWS_ACCESS_KEY_ID` /
+  `..._AWS_SECRET_ACCESS_KEY` / `..._ENDPOINT_URL` — for `weather_landing`
+  (writing, `destination: filesystem`).
+- `SOURCES__FILESYSTEM__BUCKET_URL` / `..._CREDENTIALS__AWS_ACCESS_KEY_ID` /
+  `..._AWS_SECRET_ACCESS_KEY` / `..._ENDPOINT_URL` — for `weather_raw`
+  (reading, `type: filesystem_source`).
+
+In production this points at [Garage](https://garagehq.deuxfleurs.fr/), a
+self-hosted S3-compatible store deployed alongside this in the `platform`
+repo — not MinIO (dropped: community concerns about its direction) and not
+Helm (this cluster's Flux setup has no confirmed `helm-controller`, and every
+other app here is raw YAML + Kustomize). Locally, any S3-compatible endpoint
+works, including a bare `file://` path — no bucket/server needed at all (see
+`tests/fixtures/weather_landing_raw.yaml`, which the test suite uses this way).
 
 Where the pipeline runs is `orchestrator.py` (the Dockerfile's default command),
 a single long-running process that fires each source on its own `schedule`.
