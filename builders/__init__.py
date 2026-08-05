@@ -1,3 +1,8 @@
-from . import filesystem_source, rest_api
+from dlt.sources.rest_api import rest_api_resources
 
-BUILDERS = {"rest_api": rest_api.build, "filesystem_source": filesystem_source.build}
+from . import filesystem_source
+
+BUILDERS = {
+    "rest_api": rest_api_resources,
+    "filesystem_source": filesystem_source.build,
+}

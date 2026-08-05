@@ -13,11 +13,10 @@ source:
   resource_defaults:
     table_name: forecast
     write_disposition: merge
-    primary_key: [location, time]
+    primary_key: [time]
   resources:
     - name: oslo
       endpoint:
         path: compact
         data_selector: properties.timeseries
         params: { lat: 59.9139, lon: 10.7522, altitude: 23 }
-      add_fields: { location: Oslo, lat: 59.9139, lon: 10.7522 }

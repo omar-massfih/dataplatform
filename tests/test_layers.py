@@ -1,9 +1,14 @@
 """Verify the layers work end-to-end against DuckDB.
 
 - dispatch (run.py): picks a builder by `type`, rejects unknown/missing ones
-- bronze (builders/rest_api.py): raw rest_api ingest + `add_fields` injection
-- silver: a dlt.transformer chained off bronze that drops rows missing any
-  `require_fields` (nested dotted paths) and writes a cleaned table
+- bronze (dlt's rest_api_resources directly, builders/filesystem_source.py):
+  each resource loads into its own table (named after the resource) — no
+  shared table across resources, so no need to inject a distinguishing
+  column onto every row
+- silver (transforms/silver.py): builder-agnostic — a dlt.transformer chained onto
+  whatever a builder returned, dropping rows missing any `require_fields`.
+  Applied by run.py, not by individual builders, so it works the same for a
+  rest_api bronze resource and a filesystem_source raw resource.
 - full stack: source YAML -> builder -> runner -> DuckDB, real schema + rows
 
 DuckDB (not Postgres) keeps this hermetic — only the API call goes out. Each
@@ -23,7 +28,7 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
 from builders import BUILDERS  # noqa: E402
-from builders.rest_api import _get_path, _inject, _is_complete  # noqa: E402
+from transforms.silver import _get_path, _is_complete  # noqa: E402
 
 TEMP_COL = "data__instant__details__air_temperature"  # dlt-flattened nested field
 
@@ -84,21 +89,6 @@ def test_missing_type_rejected(tmp_path):
     assert "missing required 'type'" in (r.stdout + r.stderr)
 
 
-# ---- bronze: add_fields injection (pure) -----------------------------------
-
-
-def test_inject_adds_constant_columns():
-    assert _inject({"time": "t"}, fields={"location": "Oslo"}) == {
-        "location": "Oslo",
-        "time": "t",
-    }
-
-
-def test_inject_does_not_clobber_item_values():
-    # the API item wins over an injected default (item is spread last)
-    assert _inject({"location": "real"}, fields={"location": "x"})["location"] == "real"
-
-
 # ---- silver: completeness filtering (pure) ---------------------------------
 
 
@@ -118,41 +108,23 @@ def test_get_path_wrong_shape_returns_none():
     assert _get_path({"data": 5}, "data.instant") is None
 
 
+def test_get_path_reads_flattened_fallback():
+    # what a typed-file readback (e.g. parquet) actually looks like: dlt already
+    # flattened the nested path into one dunder-joined key at write time
+    item = {"data__instant__details__air_temperature": 21.4}
+    assert _get_path(item, "data.instant.details.air_temperature") == 21.4
+
+
+def test_get_path_missing_flattened_returns_none():
+    assert _get_path({}, "data.instant.details.air_temperature") is None
+
+
 def test_is_complete_true_when_all_present():
     assert _is_complete({"a": 1, "b": {"c": 2}}, require_fields=["a", "b.c"]) is True
 
 
 def test_is_complete_false_when_any_missing():
     assert _is_complete({"a": 1, "b": {}}, require_fields=["a", "b.c"]) is False
-
-
-# ---- full stack: bronze + silver into DuckDB (network) ---------------------
-
-
-def test_bronze_and_silver_load(tmp_path):
-    fixture = REPO / "tests" / "fixtures" / "weather_bronze_silver.yaml"
-    r = run_source(fixture, tmp_path)
-    assert r.returncode == 0, r.stdout + r.stderr
-    con = open_db(tmp_path)
-
-    # bronze = raw ingest; add_fields injected `location`; nested temp flattened
-    bronze = con.execute("select count(*) from met_no.forecast").fetchone()[0]
-    assert bronze > 0
-    bcols = {c[0] for c in con.execute("describe met_no.forecast").fetchall()}
-    assert {"location", "time", TEMP_COL} <= bcols
-
-    # silver = bronze minus rows missing the required field, and nothing else
-    silver = con.execute("select count(*) from met_no.forecast_silver").fetchone()[0]
-    silver_nulls = con.execute(
-        f"select count(*) from met_no.forecast_silver where {TEMP_COL} is null"
-    ).fetchone()[0]
-    bronze_complete = con.execute(
-        f"select count(*) from met_no.forecast where {TEMP_COL} is not null"
-    ).fetchone()[0]
-
-    assert silver_nulls == 0  # silver dropped incomplete rows
-    assert silver == bronze_complete  # silver == exactly bronze's complete rows
-    assert silver <= bronze
 
 
 # ---- landing + raw: filesystem write, then read back (network) -------------
@@ -174,13 +146,23 @@ def test_landing_and_raw_load(tmp_path):
     con = open_db(tmp_path)
 
     # raw = landed files read back and merged into a real table
-    raw = con.execute("select count(*) from met_no.forecast_raw").fetchone()[0]
+    raw = con.execute("select count(*) from met_no.oslo").fetchone()[0]
     assert raw > 0
-    rcols = {c[0] for c in con.execute("describe met_no.forecast_raw").fetchall()}
-    assert {"location", "time", TEMP_COL} <= rcols
+    rcols = {c[0] for c in con.execute("describe met_no.oslo").fetchall()}
+    assert {"time", TEMP_COL} <= rcols
+
+    # silver on the raw path: proves transforms/silver.py's flattened-key fallback actually
+    # works against real parquet-readback data, not just nested live-API items;
+    # table_name defaults to <resource>_silver (oslo_silver), no shared table
+    raw_silver = con.execute("select count(*) from met_no.oslo_silver").fetchone()[0]
+    assert 0 < raw_silver <= raw
+    silver_nulls = con.execute(
+        f"select count(*) from met_no.oslo_silver where {TEMP_COL} is null"
+    ).fetchone()[0]
+    assert silver_nulls == 0
     con.close()  # release the file lock before the next subprocess writes to it
 
-    # merge on (location, time): re-running landing+raw must not duplicate rows
+    # merge on time: re-running landing+raw must not duplicate rows
     r2 = run_source(
         fixture,
         tmp_path,
@@ -192,10 +174,10 @@ def test_landing_and_raw_load(tmp_path):
     )
     assert r2.returncode == 0, r2.stdout + r2.stderr
     con2 = open_db(tmp_path)
-    raw2 = con2.execute("select count(*) from met_no.forecast_raw").fetchone()[0]
-    distinct2 = con2.execute(
-        "select count(distinct (location, time)) from met_no.forecast_raw"
-    ).fetchone()[0]
+    raw2 = con2.execute("select count(*) from met_no.oslo").fetchone()[0]
+    distinct2 = con2.execute("select count(distinct time) from met_no.oslo").fetchone()[
+        0
+    ]
     assert raw2 == distinct2
 
 

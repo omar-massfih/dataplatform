@@ -1,15 +1,10 @@
 """Runner for config-driven dlt pipelines.
 
 Each source is a YAML file under sources/ with a `type` selecting a builder in
-builders/ (currently only `rest_api`, `filesystem_source`). A file is either a
-single pipeline config at the top level, or a `pipelines:` list of several
-(e.g. a landing stage feeding a raw stage — different destinations, so they
-can't share one dlt.pipeline() run). Pass one or more config paths explicitly:
+builders/. Pass one or more config paths explicitly:
 
     python run.py sources/weather.yaml
     python run.py sources/weather.yaml sources/other.yaml
-
-Every pipeline in a file runs, in order, on each invocation.
 
 Destination comes from DLT_DESTINATION, or the config's `destination` field;
 credentials come from DESTINATION__POSTGRES__CREDENTIALS.
@@ -24,9 +19,22 @@ import dlt
 import yaml
 
 from builders import BUILDERS
+from transforms import silver
 
 
-def run_pipeline(cfg: dict, path: str) -> None:
+def iter_pipelines(doc: dict):
+    """Yield (cfg, file_silver) for each pipeline defined in a source doc."""
+    if "pipeline_name" in doc:
+        yield doc, doc.get("silver")
+        return
+
+    file_silver = doc.get("silver")
+    for name, cfg in doc.items():
+        if name != "silver":
+            yield cfg, file_silver
+
+
+def run_pipeline(cfg: dict, path: str, file_silver: dict | None = None) -> None:
     source_type = cfg.get("type")
     if source_type is None:
         sys.exit(f"{path}: missing required 'type' field (have: {', '.join(BUILDERS)})")
@@ -46,9 +54,13 @@ def run_pipeline(cfg: dict, path: str) -> None:
         destination=destination,
         dataset_name=cfg["dataset_name"],
     )
+    resources = BUILDERS[source_type](cfg["source"])
+    if cfg.get("silver"):
+        silver_cfg = file_silver if cfg["silver"] is True else cfg["silver"]
+        resources = silver.attach(resources, silver_cfg)
+
     load_info = pipeline.run(
-        BUILDERS[source_type](cfg["source"]),
-        loader_file_format=cfg.get("loader_file_format"),
+        resources, loader_file_format=cfg.get("loader_file_format")
     )
     print(f"[{cfg['pipeline_name']}] {load_info}")
 
@@ -57,8 +69,8 @@ def run_config(path: str) -> None:
     with open(path, encoding="utf-8") as f:
         doc = yaml.safe_load(f)
 
-    for cfg in doc.get("pipelines", [doc]):
-        run_pipeline(cfg, path)
+    for cfg, file_silver in iter_pipelines(doc):
+        run_pipeline(cfg, path, file_silver)
 
 
 def main(argv: list[str]) -> None:
