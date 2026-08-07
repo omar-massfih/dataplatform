@@ -2,11 +2,17 @@ name: test
 on:
   push:
     branches: [main]
+    # monorepo: don't run the ingestion suite for a change to another component
+    paths: ["ingestion/**", ".github/workflows/test.yml"]
   pull_request:
+    paths: ["ingestion/**", ".github/workflows/test.yml"]
 
 jobs:
   test:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ingestion
     steps:
       - uses: actions/checkout@v4
 

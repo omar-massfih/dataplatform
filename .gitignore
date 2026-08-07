@@ -7,11 +7,14 @@ venv/
 # Credentials
 .env
 
-# dlt
-.dlt/secrets.toml
-.dlt/pipelines/
+# dlt — `**/` because these live under a component dir (ingestion/), and a
+# pattern with an interior slash would otherwise anchor to the repo root
+**/.dlt/secrets.toml
+**/.dlt/pipelines/
 
 # OS / editor
 .DS_Store
 .idea/
 .vscode/
+
+*.duckdb

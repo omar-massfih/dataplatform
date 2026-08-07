@@ -2,17 +2,23 @@
 
 - dispatch (run.py): picks a builder by `type`, rejects unknown/missing ones
 - bronze (dlt's rest_api_resources directly, builders/filesystem_source.py):
-  each resource loads into its own table (named after the resource) — no
-  shared table across resources, so no need to inject a distinguishing
-  column onto every row
+  each resource loads into its own table, named after the resource, unless it
+  asks for a shared one via `table_name`
 - silver (transforms/silver.py): builder-agnostic — a dlt.transformer chained onto
   whatever a builder returned, dropping rows missing any `require_fields`.
   Applied by run.py, not by individual builders, so it works the same for a
   rest_api bronze resource and a filesystem_source raw resource.
 - full stack: source YAML -> builder -> runner -> DuckDB, real schema + rows
+- every shipped sources/*.yaml parses and builds (no network)
+- structure: a source declares exactly landing/bronze/silver, nothing else
 
 DuckDB (not Postgres) keeps this hermetic — only the API call goes out. Each
 subprocess gets its own HOME so dlt's pipeline state / db file stay isolated.
+Fixtures deliberately hit small responses (a dozen holidays, a few dozen
+hours) rather than the ~88 MB monthly files the real trips fact table loads.
+
+Note `_get_path`'s dunder fallback is now only unit-tested: no live fixture
+exercises a nested path anymore.
 """
 
 from __future__ import annotations
@@ -23,14 +29,15 @@ import sys
 from pathlib import Path
 
 import duckdb
+import pytest
+import yaml
 
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
 from builders import BUILDERS  # noqa: E402
+from run import iter_pipelines  # noqa: E402
 from transforms.silver import _get_path, _is_complete  # noqa: E402
-
-TEMP_COL = "data__instant__details__air_temperature"  # dlt-flattened nested field
 
 
 def run_source(
@@ -69,24 +76,71 @@ def test_filesystem_source_builder_registered():
     assert "filesystem_source" in BUILDERS
 
 
-def test_unknown_type_rejected(tmp_path):
-    cfg = tmp_path / "bad.yaml"
+def _layered(tmp_path, name: str, landing_type: str | None = "rest_api"):
+    """Smallest config the runner accepts: all three keys, nothing else."""
+    cfg = tmp_path / name
     cfg.write_text(
-        "type: nope\npipeline_name: x\ndestination: duckdb\ndataset_name: y\nsource: {}\n"
+        "landing:\n"
+        "  pipeline_name: x_landing\n"
+        + (f"  type: {landing_type}\n" if landing_type else "")
+        + "  destination: duckdb\n"
+        "  dataset_name: y\n"
+        "  source: {}\n"
+        "bronze:\n"
+        "  pipeline_name: x\n"
+        "  type: filesystem_source\n"
+        "  destination: duckdb\n"
+        "  dataset_name: y\n"
+        "  source: {resources: []}\n"
+        "silver:\n"
+        "  write_disposition: merge\n"
     )
-    r = run_source(cfg, tmp_path)
+    return cfg
+
+
+def test_unknown_type_rejected(tmp_path):
+    r = run_source(_layered(tmp_path, "bad.yaml", "nope"), tmp_path)
     assert r.returncode != 0
     assert "unknown source type" in (r.stdout + r.stderr)
 
 
 def test_missing_type_rejected(tmp_path):
-    cfg = tmp_path / "no_type.yaml"
-    cfg.write_text(
-        "pipeline_name: x\ndestination: duckdb\ndataset_name: y\nsource: {}\n"
-    )
-    r = run_source(cfg, tmp_path)
+    r = run_source(_layered(tmp_path, "no_type.yaml", None), tmp_path)
     assert r.returncode != 0
     assert "missing required 'type'" in (r.stdout + r.stderr)
+
+
+def test_extra_top_level_key_rejected(tmp_path):
+    cfg = _layered(tmp_path, "extra.yaml")
+    cfg.write_text(cfg.read_text() + "gold:\n  write_disposition: merge\n")
+    r = run_source(cfg, tmp_path)
+    assert r.returncode != 0
+    assert "unknown top-level key(s) ['gold']" in (r.stdout + r.stderr)
+
+
+def test_missing_layer_rejected(tmp_path):
+    cfg = _layered(tmp_path, "no_silver.yaml")
+    cfg.write_text(cfg.read_text().split("silver:")[0])
+    r = run_source(cfg, tmp_path)
+    assert r.returncode != 0
+    assert "missing required key(s) ['silver']" in (r.stdout + r.stderr)
+
+
+# ---- shipped source configs actually build (no network) ---------------------
+
+
+@pytest.mark.parametrize(
+    "path", sorted((REPO / "sources").glob("*.yaml")), ids=lambda p: p.stem
+)
+def test_shipped_source_builds(path, monkeypatch):
+    """Catch a typo'd YAML key here rather than at 03:00 in cron."""
+    # a source with `auth:` resolves its credentials at *build* time, not just
+    # at run time — a dummy is enough to check config shape without a real one
+    monkeypatch.setenv("CREDENTIALS__USERNAME", "test-client-id")
+    monkeypatch.setenv("CREDENTIALS__PASSWORD", "")
+    for cfg, _ in iter_pipelines(yaml.safe_load(path.read_text())):
+        resources = BUILDERS[cfg["type"]](cfg["source"])
+        assert resources, f"{path.name}: {cfg['pipeline_name']} built no resources"
 
 
 # ---- silver: completeness filtering (pure) ---------------------------------
@@ -127,11 +181,11 @@ def test_is_complete_false_when_any_missing():
     assert _is_complete({"a": 1, "b": {}}, require_fields=["a", "b.c"]) is False
 
 
-# ---- landing + raw: filesystem write, then read back (network) -------------
+# ---- landing + bronze: filesystem write, then read back (network) -----------
 
 
-def test_landing_and_raw_load(tmp_path):
-    fixture = REPO / "tests" / "fixtures" / "weather_landing_raw.yaml"
+def test_landing_and_bronze_load(tmp_path):
+    fixture = REPO / "tests" / "fixtures" / "holidays_landing_bronze.yaml"
     bucket_url = f"file://{tmp_path / 'bucket'}"
     r = run_source(
         fixture,
@@ -145,24 +199,22 @@ def test_landing_and_raw_load(tmp_path):
     assert r.returncode == 0, r.stdout + r.stderr
     con = open_db(tmp_path)
 
-    # raw = landed files read back and merged into a real table
-    raw = con.execute("select count(*) from met_no.oslo").fetchone()[0]
-    assert raw > 0
-    rcols = {c[0] for c in con.execute("describe met_no.oslo").fetchall()}
-    assert {"time", TEMP_COL} <= rcols
+    # bronze = landed files read back and merged into a real table
+    bronze = con.execute("select count(*) from cal.holidays").fetchone()[0]
+    assert bronze > 0
+    cols = {c[0] for c in con.execute("describe cal.holidays").fetchall()}
+    assert {"date", "local_name"} <= cols
 
-    # silver on the raw path: proves transforms/silver.py's flattened-key fallback actually
-    # works against real parquet-readback data, not just nested live-API items;
-    # table_name defaults to <resource>_silver (oslo_silver), no shared table
-    raw_silver = con.execute("select count(*) from met_no.oslo_silver").fetchone()[0]
-    assert 0 < raw_silver <= raw
-    silver_nulls = con.execute(
-        f"select count(*) from met_no.oslo_silver where {TEMP_COL} is null"
+    # silver on the bronze path: table_name defaults to <resource>_silver
+    silver = con.execute("select count(*) from cal.holidays_silver").fetchone()[0]
+    assert 0 < silver <= bronze
+    nulls = con.execute(
+        "select count(*) from cal.holidays_silver where local_name is null"
     ).fetchone()[0]
-    assert silver_nulls == 0
+    assert nulls == 0
     con.close()  # release the file lock before the next subprocess writes to it
 
-    # merge on time: re-running landing+raw must not duplicate rows
+    # merge on date: re-running landing+bronze must not duplicate rows
     r2 = run_source(
         fixture,
         tmp_path,
@@ -174,24 +226,8 @@ def test_landing_and_raw_load(tmp_path):
     )
     assert r2.returncode == 0, r2.stdout + r2.stderr
     con2 = open_db(tmp_path)
-    raw2 = con2.execute("select count(*) from met_no.oslo").fetchone()[0]
-    distinct2 = con2.execute("select count(distinct time) from met_no.oslo").fetchone()[
-        0
-    ]
-    assert raw2 == distinct2
-
-
-def test_no_silver_table_when_not_configured(tmp_path):
-    fixture = REPO / "tests" / "fixtures" / "weather_no_silver.yaml"
-    r = run_source(fixture, tmp_path)
-    assert r.returncode == 0, r.stdout + r.stderr
-    con = open_db(tmp_path)
-
-    tables = {
-        t[0]
-        for t in con.execute(
-            "select table_name from information_schema.tables where table_schema='met_no'"
-        ).fetchall()
-    }
-    assert "forecast" in tables
-    assert not any("silver" in t for t in tables)
+    bronze2 = con2.execute("select count(*) from cal.holidays").fetchone()[0]
+    distinct2 = con2.execute(
+        "select count(*) from (select distinct date, local_name from cal.holidays)"
+    ).fetchone()[0]
+    assert bronze2 == distinct2

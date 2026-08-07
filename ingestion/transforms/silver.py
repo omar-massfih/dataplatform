@@ -35,6 +35,11 @@ def _silver_for(name: str, bronze, silver_cfg: dict):
         write_disposition=silver_cfg.get("write_disposition"),
         primary_key=silver_cfg.get("primary_key"),
     )
+    # silver is bronze minus incomplete rows, so it has to normalize the same
+    # way. Without this a bronze table that keeps a nested field as one JSON
+    # column gets a silver twin that explodes it into child tables instead.
+    transformer.max_table_nesting = bronze.max_table_nesting
+
     if require_fields := silver_cfg.get("require_fields"):
         transformer.add_filter(partial(_is_complete, require_fields=require_fields))
     return transformer

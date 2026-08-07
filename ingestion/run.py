@@ -1,7 +1,7 @@
 """Runner for config-driven dlt pipelines.
 
-Each source is a YAML file under sources/ with a `type` selecting a builder in
-builders/. Pass one or more config paths explicitly:
+Each source is a YAML file under sources/ holding exactly three keys —
+`landing`, `bronze` and `silver`. Pass one or more config paths explicitly:
 
     python run.py sources/weather.yaml
     python run.py sources/weather.yaml sources/other.yaml
@@ -22,19 +22,31 @@ from builders import BUILDERS
 from transforms import silver
 
 
-def iter_pipelines(doc: dict):
-    """Yield (cfg, file_silver) for each pipeline defined in a source doc."""
-    if "pipeline_name" in doc:
-        yield doc, doc.get("silver")
-        return
-
-    file_silver = doc.get("silver")
-    for name, cfg in doc.items():
-        if name != "silver":
-            yield cfg, file_silver
+# in run order: landing writes files, bronze reads them back
+LAYERS = ("landing", "bronze")
+SILVER = "silver"
 
 
-def run_pipeline(cfg: dict, path: str, file_silver: dict | None = None) -> None:
+def iter_pipelines(doc: dict, path: str = "<config>"):
+    """Yield (cfg, silver_cfg) per pipeline layer, in run order.
+
+    Every source declares the same three keys, so a reader never has to work
+    out which shape a given file is. `silver` rides along with `bronze` — it's
+    a cleaning pass over what bronze loaded, not a pipeline of its own.
+    """
+    if unknown := [key for key in doc if key not in (*LAYERS, SILVER)]:
+        sys.exit(
+            f"{path}: unknown top-level key(s) {unknown} — "
+            f"a source declares exactly {[*LAYERS, SILVER]}"
+        )
+    if missing := [key for key in (*LAYERS, SILVER) if key not in doc]:
+        sys.exit(f"{path}: missing required key(s) {missing}")
+
+    for layer in LAYERS:
+        yield doc[layer], doc[SILVER] if layer == "bronze" else None
+
+
+def run_pipeline(cfg: dict, path: str, silver_cfg: dict | None = None) -> None:
     source_type = cfg.get("type")
     if source_type is None:
         sys.exit(f"{path}: missing required 'type' field (have: {', '.join(BUILDERS)})")
@@ -55,8 +67,7 @@ def run_pipeline(cfg: dict, path: str, file_silver: dict | None = None) -> None:
         dataset_name=cfg["dataset_name"],
     )
     resources = BUILDERS[source_type](cfg["source"])
-    if cfg.get("silver"):
-        silver_cfg = file_silver if cfg["silver"] is True else cfg["silver"]
+    if silver_cfg:
         resources = silver.attach(resources, silver_cfg)
 
     load_info = pipeline.run(
@@ -69,8 +80,8 @@ def run_config(path: str) -> None:
     with open(path, encoding="utf-8") as f:
         doc = yaml.safe_load(f)
 
-    for cfg, file_silver in iter_pipelines(doc):
-        run_pipeline(cfg, path, file_silver)
+    for cfg, silver_cfg in iter_pipelines(doc, path):
+        run_pipeline(cfg, path, silver_cfg)
 
 
 def main(argv: list[str]) -> None:

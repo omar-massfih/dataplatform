@@ -1,0 +1,45 @@
+landing:
+  pipeline_name: bysykkel_stations_landing
+  type: rest_api
+  destination: filesystem
+  dataset_name: oslo
+  loader_file_format: parquet
+  schedule: "0 4 * * *"
+  enabled: true
+  source:
+    client:
+      base_url: https://gbfs.urbansharing.com/oslobysykkel.no/
+      paginator: single_page
+    resources:
+      - name: stations
+        table_name: stations
+        write_disposition: replace
+        # keeps station_area's geometry inline rather than split across files
+        max_table_nesting: 0
+        endpoint:
+          path: station_information.json
+          data_selector: data.stations
+
+bronze:
+  pipeline_name: bysykkel_stations
+  type: filesystem_source
+  destination: postgres
+  dataset_name: oslo
+  schedule: "30 4 * * *"
+  enabled: true
+  source:
+    resources:
+      - name: stations
+        file_glob: "oslo/stations/*.parquet"
+        table_name: stations
+        write_disposition: merge
+        primary_key: [station_id]
+        # GBFS sends station_id as a string, the trip feed as a number
+        columns:
+          station_id: { data_type: bigint }
+
+silver:
+  write_disposition: merge
+  primary_key: [station_id]
+  # a station without coordinates can't be placed against a trip
+  require_fields: [lat, lon]

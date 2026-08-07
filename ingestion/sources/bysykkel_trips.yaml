@@ -1,0 +1,47 @@
+landing:
+  pipeline_name: bysykkel_trips_landing
+  type: rest_api
+  destination: filesystem
+  dataset_name: oslo
+  loader_file_format: parquet
+  schedule: "30 3 * * *"
+  enabled: true
+  source:
+    client:
+      base_url: https://data.urbansharing.com/oslobysykkel.no/trips/v1/
+      paginator: single_page
+    resource_defaults:
+      # one bucket path for every month, so bronze needs only one glob
+      table_name: trips
+      # each fetch is the whole ~88 MB month file; append would stack copies
+      write_disposition: replace
+    # no index endpoint to discover months — add a line when one rolls over
+    resources:
+      - name: m_2026_06
+        endpoint: { path: "2026/06.json" }
+      - name: m_2026_07
+        endpoint: { path: "2026/07.json" }
+      - name: m_2026_08
+        endpoint: { path: "2026/08.json" }
+
+bronze:
+  pipeline_name: bysykkel_trips
+  type: filesystem_source
+  destination: postgres
+  dataset_name: oslo
+  schedule: "0 5 * * *"
+  enabled: true
+  source:
+    resources:
+      - name: trips
+        file_glob: "oslo/trips/*.parquet"
+        table_name: trips
+        write_disposition: merge
+        # no trip id in the feed; started_at is millisecond-precision
+        primary_key: [started_at, start_station_id, end_station_id]
+
+silver:
+  write_disposition: merge
+  primary_key: [started_at, start_station_id, end_station_id]
+  # a trip missing either never completed
+  require_fields: [end_station_id, duration]

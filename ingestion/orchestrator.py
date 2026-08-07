@@ -27,9 +27,9 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(mess
 logger = logging.getLogger("orchestrator")
 
 
-def _run_job(cfg: dict, path: str, file_silver: dict | None) -> None:
+def _run_job(cfg: dict, path: str, silver_cfg: dict | None) -> None:
     try:
-        run_pipeline(cfg, path, file_silver)
+        run_pipeline(cfg, path, silver_cfg)
     except SystemExit as exc:
         logger.error("%s: %s", path, exc.code)
     except Exception:
@@ -43,7 +43,7 @@ def main() -> None:
         with open(path, encoding="utf-8") as f:
             doc = yaml.safe_load(f)
 
-        for cfg, file_silver in iter_pipelines(doc):
+        for cfg, silver_cfg in iter_pipelines(doc, path):
             if not cfg.get("enabled", False):
                 logger.info("skipping %s (%s): disabled", cfg["pipeline_name"], path)
                 continue
@@ -55,7 +55,7 @@ def main() -> None:
             scheduler.add_job(
                 _run_job,
                 trigger=CronTrigger.from_crontab(schedule),
-                args=[cfg, path, file_silver],
+                args=[cfg, path, silver_cfg],
                 id=cfg["pipeline_name"],
             )
             logger.info("scheduled %s (%s): %s", cfg["pipeline_name"], path, schedule)

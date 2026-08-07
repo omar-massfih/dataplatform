@@ -16,7 +16,11 @@ def _build_resource(res: dict):
         table_name=res.get("table_name"),
         write_disposition=res.get("write_disposition"),
         primary_key=res.get("primary_key"),
+        columns=res.get("columns"),
     )
+    # bronze is where shape is decided, so it needs the nesting knob too
+    if (nesting := res.get("max_table_nesting")) is not None:
+        resource.max_table_nesting = nesting
     return resource
 
 
