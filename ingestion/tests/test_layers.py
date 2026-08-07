@@ -36,7 +36,7 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
 from builders import BUILDERS  # noqa: E402
-from run import iter_pipelines  # noqa: E402
+from run import ConfigError, iter_pipelines  # noqa: E402
 from transforms.silver import _get_path, _is_complete  # noqa: E402
 
 
@@ -124,6 +124,40 @@ def test_missing_layer_rejected(tmp_path):
     r = run_source(cfg, tmp_path)
     assert r.returncode != 0
     assert "missing required key(s) ['silver']" in (r.stdout + r.stderr)
+
+
+@pytest.mark.parametrize(
+    "doc, expected",
+    [
+        (None, "got nothing"),  # an empty file
+        (["a", "b"], "got list"),  # a sequence, not a mapping
+        ({"landing": None, "bronze": None, "silver": None}, "must each be a block"),
+    ],
+    ids=["empty", "sequence", "blank-layers"],
+)
+def test_malformed_config_raises_config_error(doc, expected):
+    """A config problem is raised where it's found, as a domain error.
+
+    Not `SystemExit`: deciding the process should stop belongs to the caller,
+    and `orchestrator.py` needs to catch this per-job without dying.
+    """
+    with pytest.raises(ConfigError, match=expected):
+        list(iter_pipelines(doc, "x.yaml"))
+
+
+def test_config_error_is_catchable_as_exception():
+    # orchestrator.py's per-job `except Exception` has to see it — SystemExit
+    # inherits BaseException and would sail straight past, killing the scheduler
+    assert issubclass(ConfigError, Exception)
+
+
+def test_malformed_config_reports_without_traceback(tmp_path):
+    cfg = tmp_path / "empty.yaml"
+    cfg.write_text("")
+    r = run_source(cfg, tmp_path)
+    assert r.returncode == 1
+    assert "Traceback" not in (r.stdout + r.stderr)
+    assert "expected a mapping" in (r.stdout + r.stderr)
 
 
 # ---- shipped source configs actually build (no network) ---------------------

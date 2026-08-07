@@ -89,6 +89,17 @@ extras:
   used only by `orchestrator.py` — `run.py` ignores it.
 - **`enabled: true`** opts a pipeline into `orchestrator.py` scheduling — it
   defaults to `false`, so a pipeline is skipped until explicitly enabled.
+
+Errors follow one rule: **raise where the problem is found, handle only where
+there is a valid alternative.** A bad config raises `ConfigError` from
+`run.py` — that module can decide nothing useful about it. Two callers can:
+`main()` turns it into a message and exit 1 (no traceback, since a typo is
+not a bug report), and `orchestrator.py` catches it per job so one broken
+pipeline does not unschedule the others. Its startup is deliberately less
+forgiving — a malformed config there means some pipeline would silently never
+run, so the container crashloops loudly instead of coming up half-scheduled.
+`ConfigError` subclasses `Exception`, not `SystemExit`, precisely so the
+per-job `except Exception` can see it.
 - **`silver`** (`transforms/silver.py`) is builder-agnostic — applied by `run.py` to
   whatever any builder returned, via a
   [`dlt.transformer`](https://dlthub.com/docs/general-usage/resource#process-resources-with-dlttransformer)
