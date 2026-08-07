@@ -2,7 +2,7 @@
 
 The **extract & load** component of this platform: [dlt](https://dlthub.com)
 (data load tool) pipelines pulling from APIs and files into Postgres, producing
-the bronze and silver layers (see the [repo README](../README.md)).
+the landing and bronze layers (see the [repo README](../README.md)).
 
 Self-contained — its own `pyproject.toml`, lockfile and image. Every command
 below runs **from this directory**.
@@ -25,7 +25,6 @@ run.py          runs a validated pipeline — dispatches on `type`, hands it to 
 config.py       reads and validates a source YAML (pydantic); nothing runs unvalidated
 orchestrator.py runs forever, firing each pipeline on its YAML `schedule` (cron)
 builders/       one module per source type (rest_api, filesystem_source); in BUILDERS
-transforms/     generic, builder-agnostic stages (silver.py) — not a source type
 sources/        one declarative YAML per source (the actual pipeline definitions)
 Dockerfile      image used to run the orchestrator in-cluster
 pyproject.toml  this component's own deps — not shared with the rest of the repo
@@ -59,20 +58,16 @@ uv run python run.py sources/holidays.yaml sources/bysykkel_stations.yaml   # se
 uv run python orchestrator.py                                   # every pipeline, on its schedule, forever
 ```
 
-Every source file declares **exactly three top-level keys** — `landing`,
-`bronze`, `silver` — and `run.py` rejects a file with any other key, or with
-one of them missing. There is no flat single-pipeline form and no optional
-layer, so a reader never has to work out which shape a given file is.
+Every source file declares **exactly two top-level keys** — `landing` and
+`bronze` — and `config.py` rejects a file with any other key, or with either
+missing. There is no flat single-pipeline form and no optional layer, so a
+reader never has to work out which shape a given file is.
 
-- **`landing`** and **`bronze`** are each a full pipeline config. They're
-  separate pipelines because they can't share one `dlt.pipeline()` run:
-  landing writes files to a bucket, bronze loads a database.
-  **Landing keeps the data as close to raw as it arrived** — no type casts,
-  no reshaping, no dropped fields. All of that belongs to bronze, so the
-  bucket stays a faithful record you can replay from.
-- **`silver`** is not a pipeline. It's a cleaning pass that rides along with
-  `bronze`, in the same run, over the rows bronze just loaded (see
-  `transforms/silver.py`'s `attach()`).
+Both are full pipeline configs. They're separate pipelines because they can't
+share one `dlt.pipeline()` run: landing writes files to a bucket, bronze loads
+a database. **Landing keeps the data as close to raw as it arrived** — no type
+casts, no reshaping, no dropped fields. All of that belongs to bronze, so the
+bucket stays a faithful record you can replay from.
 
 `run.py` runs landing then bronze, in that order; `orchestrator.py` schedules
 each as its own independent job, since the two need different cadences —
@@ -193,9 +188,8 @@ reading the docs:
 ### bysykkel_trips — the fact table
 
 `sources/bysykkel_trips.yaml` loads historical trips from
-[Oslo Bysykkel's open data](https://oslobysykkel.no/apne-data/historisk). Two
-layers plus a shared `silver:` block, because the monthly files are ~88 MB
-each — exactly what a landing zone is for:
+[Oslo Bysykkel's open data](https://oslobysykkel.no/apne-data/historisk). The
+monthly files are ~88 MB each — exactly what a landing zone is for:
 
 1. **`landing`** — API → `destination: filesystem`, one resource per month,
    all writing `table_name: trips` so they share one bucket path
@@ -209,8 +203,8 @@ There's no trip id in the feed, so the merge key is composite:
 `[started_at, start_station_id, end_station_id]`. `started_at` is
 millisecond-precision, so two bikes leaving one station in the same
 millisecond for the same destination is the collision you'd need — it doesn't
-happen. `silver: true` drops trips with no `end_station_id` or `duration`;
-those never completed, and `duration` is the measure worth aggregating.
+happen. Note bronze keeps incomplete trips: a row with no `end_station_id`
+never finished, and nothing filters those out.
 
 **Months are listed by hand.** There's no index endpoint to discover them
 (`data.urbansharing.com/.../trips/v1/` answers the literal string

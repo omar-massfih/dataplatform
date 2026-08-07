@@ -1,7 +1,7 @@
 """Runner for config-driven dlt pipelines.
 
-Each source is a YAML file under sources/ holding exactly three keys —
-`landing`, `bronze` and `silver`. Pass one or more config paths explicitly:
+Each source is a YAML file under sources/ holding exactly two keys —
+`landing` and `bronze`. Pass one or more config paths explicitly:
 
     python run.py sources/weather.yaml
     python run.py sources/weather.yaml sources/other.yaml
@@ -24,26 +24,22 @@ import dlt
 
 import config
 from builders import BUILDERS
-from transforms import silver
 
 
-def run_pipeline(layer: config.Layer, silver_cfg: dict | None = None) -> None:
+def run_pipeline(layer: config.Layer) -> None:
     pipeline = dlt.pipeline(
         pipeline_name=layer.pipeline_name,
         destination=layer.resolved_destination,
         dataset_name=layer.dataset_name,
     )
     resources = BUILDERS[layer.type](layer.source)
-    if silver_cfg:
-        resources = silver.attach(resources, silver_cfg)
-
     load_info = pipeline.run(resources, loader_file_format=layer.loader_file_format)
     print(f"[{layer.pipeline_name}] {load_info}")
 
 
 def run_config(path: str) -> None:
-    for layer, silver_cfg in config.load(path):
-        run_pipeline(layer, silver_cfg)
+    for layer in config.load(path):
+        run_pipeline(layer)
 
 
 def main(argv: list[str]) -> None:

@@ -39,9 +39,3 @@ bronze:
         write_disposition: merge
         # no trip id in the feed; started_at is millisecond-precision
         primary_key: [started_at, start_station_id, end_station_id]
-
-silver:
-  write_disposition: merge
-  primary_key: [started_at, start_station_id, end_station_id]
-  # a trip missing either never completed
-  require_fields: [end_station_id, duration]

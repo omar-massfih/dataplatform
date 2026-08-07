@@ -40,8 +40,3 @@ bronze:
         write_disposition: merge
         # 17 May 2027 is two holidays; date alone would drop one
         primary_key: [date, local_name]
-
-silver:
-  write_disposition: merge
-  primary_key: [date, local_name]
-  require_fields: [date, local_name]

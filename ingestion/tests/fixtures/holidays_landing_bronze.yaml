@@ -30,10 +30,3 @@ bronze:
         table_name: holidays
         write_disposition: merge
         primary_key: [date, local_name]
-
-silver:
-  write_disposition: merge
-  primary_key: [date, local_name]
-  # matched against the parquet readback, where dlt has already normalized
-  # `localName` to `local_name`
-  require_fields: [local_name]

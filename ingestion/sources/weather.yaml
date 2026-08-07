@@ -48,9 +48,3 @@ bronze:
         write_disposition: merge
         # source_id too, in case a second station is added
         primary_key: [source_id, reference_time]
-
-silver:
-  write_disposition: merge
-  primary_key: [source_id, reference_time]
-  # a timestamp with no readings carries nothing
-  require_fields: [observations]

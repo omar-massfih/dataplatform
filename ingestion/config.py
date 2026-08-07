@@ -6,7 +6,7 @@ than guarding every access. Under the orchestrator that also means a typo
 fails at startup instead of whenever the job happens to fire.
 
 `extra="forbid"` on both models does a lot of the work: a source may declare
-exactly `landing`/`bronze`/`silver`, and a layer only the fields below, so a
+exactly `landing` and `bronze`, and a layer only the fields below, so a
 misspelt `enabld:` is an error rather than a setting that silently does
 nothing.
 """
@@ -14,7 +14,7 @@ nothing.
 from __future__ import annotations
 
 import os
-from typing import Any, NamedTuple
+from typing import Any
 
 import yaml
 from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
@@ -58,28 +58,11 @@ class Layer(BaseModel):
         return os.getenv("DLT_DESTINATION") or self.destination
 
 
-class Silver(BaseModel):
-    """Not a pipeline — a cleaning pass over whatever bronze loaded."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    write_disposition: str | None = None
-    primary_key: list[str] | None = None
-    require_fields: list[str] | None = None
-    table_name: str | None = None
-
-
 class Source(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     landing: Layer
     bronze: Layer
-    silver: Silver
-
-
-class Pipeline(NamedTuple):
-    layer: Layer
-    silver: dict | None
 
 
 def _format(err: ValidationError) -> str:
@@ -91,8 +74,8 @@ def _format(err: ValidationError) -> str:
     return "; ".join(one(error) for error in err.errors())
 
 
-def parse(doc: Any, path: str = "<config>") -> list[Pipeline]:
-    """Validate a whole source doc, then return its pipelines in run order."""
+def parse(doc: Any, path: str = "<config>") -> list[Layer]:
+    """Validate a whole source doc, then return its layers in run order."""
     try:
         source = Source.model_validate(doc)
     except ValidationError as err:
@@ -107,14 +90,10 @@ def parse(doc: Any, path: str = "<config>") -> list[Pipeline]:
                 f"{path}: {name}.destination: missing (or set DLT_DESTINATION)"
             )
 
-    silver = source.silver.model_dump(exclude_none=True)
-    return [
-        Pipeline(source.landing, None),
-        Pipeline(source.bronze, silver or None),
-    ]
+    return [getattr(source, name) for name in LAYERS]
 
 
-def load(path: str) -> list[Pipeline]:
+def load(path: str) -> list[Layer]:
     """Read and validate one source file. Lets OSError through — a path that
     can't be opened is the caller's problem, not a malformed config."""
     with open(path, encoding="utf-8") as f:

@@ -37,9 +37,3 @@ bronze:
         # GBFS sends station_id as a string, the trip feed as a number
         columns:
           station_id: { data_type: bigint }
-
-silver:
-  write_disposition: merge
-  primary_key: [station_id]
-  # a station without coordinates can't be placed against a trip
-  require_fields: [lat, lon]

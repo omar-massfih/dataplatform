@@ -28,14 +28,14 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(mess
 logger = logging.getLogger("orchestrator")
 
 
-def _run_job(layer: config.Layer, path: str, silver_cfg: dict | None) -> None:
+def _run_job(layer: config.Layer, path: str) -> None:
     """A scheduled job is its own boundary, which is what earns the broad
     catch: one pipeline failing has a valid alternative — log it and let the
     others keep their schedule — where letting it escape would kill them all.
     The next tick retries, so nothing is lost by not exiting.
     """
     try:
-        run_pipeline(layer, silver_cfg)
+        run_pipeline(layer)
     except Exception:
         logger.exception("%s: pipeline failed", path)
 
@@ -44,7 +44,7 @@ def main() -> None:
     scheduler = BlockingScheduler()
 
     for path in sorted(glob.glob(os.path.join(SOURCES_DIR, "*.yaml"))):
-        for layer, silver_cfg in config.load(path):
+        for layer in config.load(path):
             if not layer.enabled:
                 logger.info("skipping %s (%s): disabled", layer.pipeline_name, path)
                 continue
@@ -57,7 +57,7 @@ def main() -> None:
             scheduler.add_job(
                 _run_job,
                 trigger=CronTrigger.from_crontab(layer.schedule),
-                args=[layer, path, silver_cfg],
+                args=[layer, path],
                 id=layer.pipeline_name,
             )
             logger.info(
