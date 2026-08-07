@@ -36,7 +36,7 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
 from builders import BUILDERS  # noqa: E402
-from run import ConfigError, iter_pipelines  # noqa: E402
+from config import ConfigError, parse  # noqa: E402
 from transforms.silver import _get_path, _is_complete  # noqa: E402
 
 
@@ -76,7 +76,12 @@ def test_filesystem_source_builder_registered():
     assert "filesystem_source" in BUILDERS
 
 
-def _layered(tmp_path, name: str, landing_type: str | None = "rest_api"):
+def _layered(
+    tmp_path,
+    name: str,
+    landing_type: str | None = "rest_api",
+    bronze_type: str = "filesystem_source",
+):
     """Smallest config the runner accepts: all three keys, nothing else."""
     cfg = tmp_path / name
     cfg.write_text(
@@ -88,7 +93,7 @@ def _layered(tmp_path, name: str, landing_type: str | None = "rest_api"):
         "  source: {}\n"
         "bronze:\n"
         "  pipeline_name: x\n"
-        "  type: filesystem_source\n"
+        f"  type: {bronze_type}\n"
         "  destination: duckdb\n"
         "  dataset_name: y\n"
         "  source: {resources: []}\n"
@@ -107,7 +112,20 @@ def test_unknown_type_rejected(tmp_path):
 def test_missing_type_rejected(tmp_path):
     r = run_source(_layered(tmp_path, "no_type.yaml", None), tmp_path)
     assert r.returncode != 0
-    assert "missing required 'type'" in (r.stdout + r.stderr)
+    assert "landing.type: Field required" in (r.stdout + r.stderr)
+
+
+def test_bad_bronze_rejected_before_landing_runs(tmp_path):
+    """The whole file is validated before any of it executes.
+
+    Otherwise landing would load, then bronze would fail on a typo — and under
+    orchestrator.py the failure wouldn't surface until the job fired at 03:00.
+    """
+    cfg = _layered(tmp_path, "bad_bronze.yaml", bronze_type="nope")
+    r = run_source(cfg, tmp_path)
+    assert r.returncode != 0
+    assert "bronze.type: unknown source type" in (r.stdout + r.stderr)
+    assert not list(tmp_path.rglob("*.duckdb")), "landing ran despite a bad bronze"
 
 
 def test_extra_top_level_key_rejected(tmp_path):
@@ -115,7 +133,7 @@ def test_extra_top_level_key_rejected(tmp_path):
     cfg.write_text(cfg.read_text() + "gold:\n  write_disposition: merge\n")
     r = run_source(cfg, tmp_path)
     assert r.returncode != 0
-    assert "unknown top-level key(s) ['gold']" in (r.stdout + r.stderr)
+    assert "gold: Extra inputs are not permitted" in (r.stdout + r.stderr)
 
 
 def test_missing_layer_rejected(tmp_path):
@@ -123,15 +141,15 @@ def test_missing_layer_rejected(tmp_path):
     cfg.write_text(cfg.read_text().split("silver:")[0])
     r = run_source(cfg, tmp_path)
     assert r.returncode != 0
-    assert "missing required key(s) ['silver']" in (r.stdout + r.stderr)
+    assert "silver: Field required" in (r.stdout + r.stderr)
 
 
 @pytest.mark.parametrize(
     "doc, expected",
     [
-        (None, "got nothing"),  # an empty file
-        (["a", "b"], "got list"),  # a sequence, not a mapping
-        ({"landing": None, "bronze": None, "silver": None}, "must each be a block"),
+        (None, "valid dictionary"),  # an empty file
+        (["a", "b"], "valid dictionary"),  # a sequence, not a mapping
+        ({"landing": None, "bronze": None, "silver": None}, "valid dictionary"),
     ],
     ids=["empty", "sequence", "blank-layers"],
 )
@@ -142,7 +160,7 @@ def test_malformed_config_raises_config_error(doc, expected):
     and `orchestrator.py` needs to catch this per-job without dying.
     """
     with pytest.raises(ConfigError, match=expected):
-        list(iter_pipelines(doc, "x.yaml"))
+        parse(doc, "x.yaml")
 
 
 def test_config_error_is_catchable_as_exception():
@@ -157,7 +175,7 @@ def test_malformed_config_reports_without_traceback(tmp_path):
     r = run_source(cfg, tmp_path)
     assert r.returncode == 1
     assert "Traceback" not in (r.stdout + r.stderr)
-    assert "expected a mapping" in (r.stdout + r.stderr)
+    assert "Input should be a valid dictionary" in (r.stdout + r.stderr)
 
 
 # ---- shipped source configs actually build (no network) ---------------------
@@ -172,9 +190,9 @@ def test_shipped_source_builds(path, monkeypatch):
     # at run time — a dummy is enough to check config shape without a real one
     monkeypatch.setenv("CREDENTIALS__USERNAME", "test-client-id")
     monkeypatch.setenv("CREDENTIALS__PASSWORD", "")
-    for cfg, _ in iter_pipelines(yaml.safe_load(path.read_text())):
-        resources = BUILDERS[cfg["type"]](cfg["source"])
-        assert resources, f"{path.name}: {cfg['pipeline_name']} built no resources"
+    for layer, _ in parse(yaml.safe_load(path.read_text())):
+        resources = BUILDERS[layer.type](layer.source)
+        assert resources, f"{path.name}: {layer.pipeline_name} built no resources"
 
 
 # ---- silver: completeness filtering (pure) ---------------------------------

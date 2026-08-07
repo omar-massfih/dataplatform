@@ -21,7 +21,8 @@ Run things with `uv run` (no manual venv activation needed), e.g.
 ## Layout
 
 ```
-run.py          generic runner — loads a source YAML, dispatches on `type`, runs dlt
+run.py          runs a validated pipeline — dispatches on `type`, hands it to dlt
+config.py       reads and validates a source YAML (pydantic); nothing runs unvalidated
 orchestrator.py runs forever, firing each pipeline on its YAML `schedule` (cron)
 builders/       one module per source type (rest_api, filesystem_source); in BUILDERS
 transforms/     generic, builder-agnostic stages (silver.py) — not a source type
@@ -91,28 +92,26 @@ extras:
   defaults to `false`, so a pipeline is skipped until explicitly enabled.
 
 Errors follow one rule: **raise where the problem is found, handle only where
-there is a valid alternative.** A bad config raises `ConfigError` from
-`run.py` — that module can decide nothing useful about it. Two callers can:
-`main()` turns it into a message and exit 1 (no traceback, since a typo is
-not a bug report), and `orchestrator.py` catches it per job so one broken
-pipeline does not unschedule the others. Its startup is deliberately less
-forgiving — a malformed config there means some pipeline would silently never
-run, so the container crashloops loudly instead of coming up half-scheduled.
-`ConfigError` subclasses `Exception`, not `SystemExit`, precisely so the
-per-job `except Exception` can see it.
-- **`silver`** (`transforms/silver.py`) is builder-agnostic — applied by `run.py` to
-  whatever any builder returned, via a
-  [`dlt.transformer`](https://dlthub.com/docs/general-usage/resource#process-resources-with-dlttransformer)
-  chained onto each bronze resource, in the same run (no extra schedule, no
-  re-reading from the destination). `table_name` defaults to
-  `<resource>_silver` — one silver table *per resource*, not one shared table,
-  so multiple resources feeding the same `silver:` config (e.g. one per
-  location) land in separate tables rather than colliding into one merged
-  table. `require_fields` (dotted paths, e.g.
-  `data.instant.details.air_temperature`) drops rows missing them — matched
-  against either a still-nested live-API item or an already-flattened one
-  read back from a typed file format like parquet, since dlt normalizes
-  nested paths into `__`-joined columns at write time for those.
+there is a valid alternative.** `config.py` validates a whole file up front
+and raises `ConfigError`; nothing downstream re-checks, so `run.py` reads a
+`Layer` without guarding every access. Validating everything before anything
+runs also means a typo in `bronze` is caught before `landing` executes — and
+under `orchestrator.py`, at startup rather than whenever the job fires.
+
+Two callers can decide something useful about a `ConfigError`: `main()` turns
+it into a message and exit 1 (no traceback — a typo is not a bug report), and
+`orchestrator.py` catches it per job so one broken pipeline doesn't unschedule
+the others. Its startup is deliberately less forgiving: a malformed config
+there means some pipeline would silently never run, so the container
+crashloops instead of coming up half-scheduled. `ConfigError` subclasses
+`Exception`, not `SystemExit`, precisely so the per-job `except Exception` can
+see it.
+
+Validation is pydantic with `extra="forbid"` on both models, which is what
+makes a misspelt `enabld:` an error rather than a setting that silently does
+nothing. That's the reason for the dependency — dlt doesn't pull pydantic in
+itself.
+
 - **`rest_api`**/**`filesystem_source`** (`builders/`) both take a
   `resources:` list plus an optional `resource_defaults:` merged into each
   entry — same convention, different builder. `rest_api`'s `resources` are
