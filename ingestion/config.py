@@ -17,6 +17,9 @@ import os
 from typing import Any
 
 import yaml
+from dlt.common.exceptions import DictValidationException
+from dlt.common.validation import validate_dict
+from dlt.sources.rest_api.typing import RESTAPIConfig
 from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
 
 from builders import BUILDERS
@@ -58,6 +61,51 @@ class Layer(BaseModel):
         return os.getenv("DLT_DESTINATION") or self.destination
 
 
+class FilesystemResource(BaseModel):
+    """`filesystem_source`'s own keys. Every name is dlt's — `file_glob` from
+    `filesystem()`, the rest from `apply_hints()` — but the block is assembled
+    by our builder, so there's no dlt TypedDict to check it against."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    file_glob: str
+    table_name: str | None = None
+    write_disposition: str | None = None
+    primary_key: list[str] | None = None
+    columns: dict[str, Any] | None = None
+    max_table_nesting: int | None = None
+
+
+class FilesystemSource(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    resources: list[FilesystemResource]
+
+
+def _validate_rest_api(source: dict, where: str) -> None:
+    # dlt's own validator, not pydantic: RESTAPIConfig is a TypedDict, and
+    # pydantic lets unknown keys through it — a typo'd `pathh` or `table_nam`
+    # validates clean. dlt checks its own shapes properly.
+    try:
+        validate_dict(RESTAPIConfig, source, path=where)
+    except DictValidationException as err:
+        raise ConfigError(str(err)) from err
+
+
+def _validate_filesystem_source(source: dict, where: str) -> None:
+    try:
+        FilesystemSource.model_validate(source)
+    except ValidationError as err:
+        raise ConfigError(f"{where}: {_format(err)}") from err
+
+
+SOURCE_VALIDATORS = {
+    "rest_api": _validate_rest_api,
+    "filesystem_source": _validate_filesystem_source,
+}
+
+
 class Source(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -83,12 +131,17 @@ def parse(doc: Any, path: str = "<config>") -> list[Layer]:
         # this module happens to validate with pydantic
         raise ConfigError(f"{path}: {_format(err)}") from err
 
-    # destination can come from the environment, so it can't be a field default
     for name in LAYERS:
-        if not getattr(source, name).resolved_destination:
+        layer = getattr(source, name)
+        # destination can come from the environment, so it can't be a field default
+        if not layer.resolved_destination:
             raise ConfigError(
                 f"{path}: {name}.destination: missing (or set DLT_DESTINATION)"
             )
+        # the `source:` block belongs to the builder, so it's checked by
+        # whatever owns its shape — here rather than at build time, so a typo
+        # fails at startup instead of whenever the job fires
+        SOURCE_VALIDATORS[layer.type](layer.source, f"{path}: {name}.source")
 
     return [getattr(source, name) for name in LAYERS]
 

@@ -25,5 +25,4 @@ def _build_resource(res: dict):
 
 
 def build(source_cfg: dict):
-    defaults = source_cfg.get("resource_defaults", {})
-    return [_build_resource({**defaults, **res}) for res in source_cfg["resources"]]
+    return [_build_resource(res) for res in source_cfg["resources"]]

@@ -82,7 +82,9 @@ def _layered(
         + (f"  type: {landing_type}\n" if landing_type else "")
         + "  destination: duckdb\n"
         "  dataset_name: y\n"
-        "  source: {}\n"
+        "  source:\n"
+        "    client: {base_url: 'https://example.test'}\n"
+        "    resources: [{name: r, endpoint: {path: p}}]\n"
         "bronze:\n"
         "  pipeline_name: x\n"
         f"  type: {bronze_type}\n"
@@ -166,6 +168,46 @@ def test_malformed_config_reports_without_traceback(tmp_path):
     assert r.returncode == 1
     assert "Traceback" not in (r.stdout + r.stderr)
     assert "Input should be a valid dictionary" in (r.stdout + r.stderr)
+
+
+def test_rest_api_source_typo_rejected(tmp_path):
+    """The `source:` block is dlt's, so dlt's validator checks it — pydantic
+    would let an unknown key through a TypedDict."""
+    cfg = tmp_path / "typo.yaml"
+    cfg.write_text(
+        "landing:\n"
+        "  pipeline_name: x_landing\n"
+        "  type: rest_api\n"
+        "  destination: duckdb\n"
+        "  dataset_name: y\n"
+        "  source:\n"
+        "    client: {base_url: 'https://example.test'}\n"
+        "    resources:\n"
+        "      - name: r\n"
+        "        endpoint: {pathh: p}\n"
+        "bronze:\n"
+        "  pipeline_name: x\n"
+        "  type: filesystem_source\n"
+        "  destination: duckdb\n"
+        "  dataset_name: y\n"
+        "  source: {resources: []}\n"
+    )
+    r = run_source(cfg, tmp_path)
+    assert r.returncode != 0
+    assert "landing.source" in (r.stdout + r.stderr)
+
+
+def test_filesystem_source_typo_rejected(tmp_path):
+    cfg = _layered(tmp_path, "fstypo.yaml")
+    cfg.write_text(
+        cfg.read_text().replace(
+            "  source: {resources: []}\n",
+            "  source:\n    resources:\n      - {name: r, file_glb: 'x/*.parquet'}\n",
+        )
+    )
+    r = run_source(cfg, tmp_path)
+    assert r.returncode != 0
+    assert "file_glb: Extra inputs are not permitted" in (r.stdout + r.stderr)
 
 
 # ---- shipped source configs actually build (no network) ---------------------

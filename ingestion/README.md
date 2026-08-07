@@ -111,15 +111,26 @@ crashloops instead of coming up half-scheduled. `ConfigError` subclasses
 `Exception`, not `SystemExit`, precisely so the per-job `except Exception` can
 see it.
 
-Validation is pydantic with `extra="forbid"` on both models, which is what
-makes a misspelt `enabld:` an error rather than a setting that silently does
-nothing. That's the reason for the dependency — dlt doesn't pull pydantic in
-itself.
+Validation splits by who owns the key. The layer envelope is ours, so it's
+pydantic with `extra="forbid"` — that's what makes a misspelt `enabld:` an
+error rather than a setting that silently does nothing, and it's the reason
+for the dependency, since dlt doesn't pull pydantic in itself.
+
+The `source:` block belongs to the builder, and for `rest_api` that means
+dlt's own `validate_dict(RESTAPIConfig, ...)` rather than pydantic. Pydantic
+*will* accept dlt's TypedDicts, but it lets unknown keys through them — a
+typo'd `pathh:` or `table_nam:` validates clean. dlt checks its own shapes
+properly. `filesystem_source`'s block has no dlt TypedDict (our builder
+assembles it), so that one is a pydantic model with `extra="forbid"`.
+
+Both run at parse time, so a typo anywhere in a source fails at startup rather
+than whenever the job happens to fire.
 
 - **`rest_api`**/**`filesystem_source`** (`builders/`) both take a
-  `resources:` list plus an optional `resource_defaults:` merged into each
-  entry — same convention, different builder. `rest_api`'s `resources` are
-  dlt `rest_api_resources` endpoint configs (`endpoint.path`, `params`, ...).
+  `resources:` list. `rest_api`'s `source` block is handed to dlt untouched,
+  so everything in it — `client`, `resource_defaults`, `endpoint.path`,
+  `params` — is dlt's own `rest_api_resources` config, named exactly as dlt
+  names it.
   `filesystem_source` (`builders/filesystem_source.py`) reads files back from
   a bucket via dlt's [`filesystem` verified source](https://dlthub.com/docs/dlt-ecosystem/verified-sources/filesystem)
   (`filesystem() | read_parquet()` — parquet only); each resource takes
