@@ -73,6 +73,15 @@ bucket stays a faithful record you can replay from.
 each as its own independent job, since the two need different cadences —
 bronze is scheduled after landing so the files exist.
 
+**Not dlt's `staging=` parameter.** That looks like the same idea and isn't.
+Staging lets a warehouse bulk-`COPY` from object storage during a load: the
+files belong to one load package, `truncate_staging_dataset` can wipe them,
+and nothing re-reads them. A landing layer is kept and re-read — you can
+reshape bronze and replay from the bucket without re-downloading 88 MB of
+trips or re-hitting Frost. It also can't be used here regardless: Postgres is
+not a `SupportsStagingDestination`, so dlt raises
+`DestinationLoadingViaStagingNotSupported`.
+
 Each pipeline config sets a `type` (selects a builder in `builders/` —
 `rest_api` or `filesystem_source`), `pipeline_name`, `destination`,
 `dataset_name`, `schedule`, and a `source` block. A few runner-specific
