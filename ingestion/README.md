@@ -66,8 +66,18 @@ reader never has to work out which shape a given file is.
 Both are full pipeline configs. They're separate pipelines because they can't
 share one `dlt.pipeline()` run: landing writes files to a bucket, bronze loads
 a database. **Landing keeps the data as close to raw as it arrived** — no type
-casts, no reshaping, no dropped fields. All of that belongs to bronze, so the
-bucket stays a faithful record you can replay from.
+casts, no reshaping, no dropped fields. All of that belongs to bronze, so what
+lands is exactly what the API returned.
+
+**It is the last fetch, not an archive.** Every landing resource sets
+`write_disposition: replace`, which truncates the table directory on each run:
+the bucket holds one current snapshot, not a record of what a source said over
+time. That is enough to replay *bronze* — change a primary key, fix a type,
+re-read the files without going back to the source — but it will not tell you
+what a station looked like last week. Making it a real archive would mean
+`append`, a dated layout so files don't collide, and a retention sweep you
+write yourself: dlt has no retention for the filesystem destination, and
+`max_state_files` governs dlt's own state files, not loaded data.
 
 `run.py` runs landing then bronze, in that order; `orchestrator.py` schedules
 each as its own independent job, since the two need different cadences —
