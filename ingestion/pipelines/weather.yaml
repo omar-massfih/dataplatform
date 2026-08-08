@@ -9,37 +9,18 @@ bronze:
     client:
       base_url: https://frost.met.no/
       paginator: single_page
-      # client id is the username, password empty; value from env. The client
-      # secret is only for non-public data, so it is unused.
       auth: http_basic
     resources:
       - name: oslo_hourly
         table_name: weather_observations
-        # bronze appends, so every run's response is recorded as-is. The fixed
-        # window below means each run returns the whole history again, which
-        # under `merge` was silently idempotent and now shows up as duplicate
-        # rows — correct for bronze: they record what Frost returned that day.
-        # The natural key is (source_id, reference_time); silver dedupes on it.
         write_disposition: append
-        # keeps the `observations` array inline, as sent. Without it dlt splits
-        # nesting into child tables joined on ids it regenerates on every run.
         max_table_nesting: 0
         endpoint:
           path: observations/v0.jsonld
           data_selector: data
           params:
-            # Oslo–Blindern, ~4 km from the bysykkel service area
             sources: SN18700
             elements: air_temperature,sum(precipitation_amount PT1H),wind_speed
-            # without these, every sensor at every resolution: 606 rows, not 9
             timeresolutions: PT1H
             levels: default
-            # Frost takes `<datetime>/<datetime>` or the word `latest` — no
-            # open-ended or relative windows — and dlt's declarative
-            # incremental can't build a combined `start/end` value: the
-            # param-level form emits one bare value, `start_param`/`end_param`
-            # emit two separate params, and `convert` is Python-only. So the
-            # window is fixed here, and the end must stay genuinely far out:
-            # once it passes, the daily run keeps succeeding against a frozen
-            # range and the table silently stops advancing.
             referencetime: 2026-06-01T00:00:00Z/2100-01-01T00:00:00Z

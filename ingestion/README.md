@@ -25,7 +25,7 @@ run.py          runs a validated pipeline — dispatches on `type`, hands it to 
 config.py       reads and validates a pipeline YAML (dlt's validate_dict); nothing runs unvalidated
 orchestrator.py runs forever, firing each pipeline on its YAML `schedule` (cron)
 sources/        what each `type` selects: its spec + builder, in SOURCE_TYPES
-pipelines/      one declarative YAML per pipeline (the actual definitions)
+pipelines/      one declarative YAML per pipeline, plus a .md of its sharp edges
 Dockerfile      image used to run the orchestrator in-cluster
 pyproject.toml  this component's own deps — not shared with the rest of the repo
 ```
@@ -96,6 +96,18 @@ Two things follow that look like defects and aren't:
 - **Nothing is directly queryable as a current view.** `stations` holds one
   row per station *per run*, not one row per station. Collapsing to "current"
   needs `distinct on (station_id) ... order by _dlt_load_id desc`.
+
+**`config.py` enforces this, it does not just document it.** A raw layer that
+sets `write_disposition` to anything but `append`, or sets `primary_key` at
+all, is rejected at parse time — in `resource_defaults` as well as on an
+individual resource. Unlike a typo, `merge` here is not malformed: dlt accepts
+it, the pipeline runs, the rows load. It just quietly stops being bronze, and
+nothing downstream would notice. Rejecting also beats silently overriding —
+a config that says `merge` while the runner appends is worse than one that
+refuses to start.
+
+`RAW_LAYERS` names which layers this applies to rather than assuming all of
+them, because a silver layer would want exactly the hints it rejects.
 
 Both are silver's problem, and silver does not exist yet. Deduplication keys
 are recorded in each pipeline's comments so the knowledge survives until it
@@ -238,115 +250,23 @@ reading the docs:
   — a `columns: {station_id: {data_type: bigint}}` hint would make bronze
   disagree with the API — so the join is text-to-bigint and needs a cast
   until silver reconciles them.
-- The missing one is the point of the other caveat: `stations` is a live
-  snapshot, so historical trips can reference stations that have since been
-  decommissioned. Join **left**, or you silently drop trips.
+- The missing one is the point of the other caveat: a trip can reference a
+  station that is no longer in service. Appending daily means the history has
+  it even when the current list doesn't — but a join against "current"
+  (`distinct on (station_id) … order by _dlt_load_id desc`) still won't. Join
+  **left**, or you silently drop trips.
 
-### bysykkel_trips — the fact table
+### Per pipeline
 
-`pipelines/bysykkel_trips.yaml` loads historical trips from
-[Oslo Bysykkel's open data](https://oslobysykkel.no/apne-data/historisk). The
-monthly files are ~88 MB each.
+Each pipeline's sharp edges live beside its config, so editing one puts the
+other in view:
 
-One resource per month, all writing `table_name: trips` — the month is a
-partition of the source URL, not a difference in the records, and routing rows
-to a table doesn't reshape them.
-
-It runs **monthly**, not nightly. Each fetch is the whole ~88 MB month file
-and a completed month never changes, so a nightly run re-appended ~1M rows it
-already had — roughly 300M rows a year of pure repetition. `merge` had made
-that invisible by being idempotent.
-
-There's no trip id in the feed, so silver's natural key is composite:
-`[started_at, start_station_id, end_station_id]`. `started_at` is
-millisecond-precision, so two bikes leaving one station in the same
-millisecond for the same destination is the collision you'd need — it doesn't
-happen. Note bronze keeps incomplete trips: a row with no `end_station_id`
-never finished, and nothing filters those out.
-
-**Months are listed by hand.** There's no index endpoint to discover them
-(`data.urbansharing.com/.../trips/v1/` answers the literal string
-`placeholder`), and a declarative config can't template "the current month"
-into a path. A closed month never changes; only the current one grows. So
-the whole set is re-fetched rather than just the newest, and **a new month
-needs a line added to the YAML** — otherwise ingestion quietly stops at the
-month boundary. That's the one sharp edge in this repo.
-
-### bysykkel_stations, weather, holidays — the dimensions
-
-- **`bysykkel_stations`** reads GBFS `station_information.json` — 268
-  stations with capacity and coordinates, appended daily. Each run records
-  the list as it stood that day, so a renamed or removed station stays in the
-  history a trip can join to — one row per station *per run*, not one per
-  station. `max_table_nesting: 0` keeps `station_area` (a MultiPolygon) as
-  one JSON column instead of spawning child tables of raw coordinate pairs.
-- **`weather`** reads [met.no's Frost API](https://frost.met.no/) — real
-  station observations from **SN18700 (Oslo–Blindern)**, ~4 km from the
-  bysykkel service area. Not a forecast and not a model, which matters:
-  forecast data for hours that already happened is model output, and joining
-  it to trips that already happened bakes in a systematic error. See
-  [Frost's shape](#frost-returns-nested-observations) below.
-- **`holidays`** reads [Nager.Date](https://date.nager.at/) — a dozen rows a
-  year, for weekday/holiday effects. Like the trip months, the year sits in
-  the path, so a new year is one more line; unlike them the schedule is
-  annual, so the cost is trivial.
-
-#### weather is the one pipeline needing a credential
-
-Frost authenticates with HTTP basic: your **client id as the username** and an
-**empty password**. Registration is free and instant at
-[frost.met.no/auth/requestCredentials.html](https://frost.met.no/auth/requestCredentials.html).
-dlt's built-in `http_basic` covers it, so the YAML says only `auth: http_basic`
-and the value comes from env (`CREDENTIALS__USERNAME`) — nothing secret is
-written into a pipeline file. The client *secret* is not used at all: Frost only
-needs it for non-public data, and this reads none.
-
-That env var is dlt's **unscoped** credential namespace, so it applies to any
-`http_basic` auth in any source. Fine while Frost is the only one; a second
-basic-auth source would silently pick up the same values and need scoping.
-
-Note the credential is resolved at **build** time, not just at run time —
-which is why `test_shipped_pipeline_builds` sets a dummy one.
-
-Three query parameters do real work:
-
-- `timeresolutions=PT1H` and `levels=default` — without them Frost returns
-  every sensor at every resolution. One 3-hour window came back as 606
-  observations instead of 9. `default` picks each element's standard sensor
-  height (2 m for temperature, 10 m for wind) rather than forcing one height
-  on all of them.
-- `referencetime=2026-06-01T00:00:00Z/2027-01-01T00:00:00Z` — Frost rejects
-  relative windows (`now` and `P30D/now` both 400), so the range is a fixed
-  start, where the trip data begins, and an end far enough ahead that it never
-  needs touching. The window extends itself as observations arrive, and the
-  re-fetched overlap is appended rather than absorbed — silver dedupes it on
-  `[source_id, reference_time]`.
-
-#### Frost nests its readings
-
-Each Frost item is one timestamp carrying an array of readings. Landing keeps
-that array inline (`max_table_nesting: 0`), and parquet stores it as JSON
-text, so bronze is one table with one JSON column:
-
-```
-oslo.weather_observations   1628 rows
-  source_id       VARCHAR
-  reference_time  TIMESTAMP WITH TIME ZONE
-  observations    VARCHAR      -- JSON, verbatim from Frost
-```
-
-Read it as a wide hourly row by unnesting:
-
-```sql
-select reference_time,
-       max(case when j->>'$.elementId' = 'air_temperature' then j->>'$.value' end) as temp_c,
-       max(case when j->>'$.elementId' = 'wind_speed'      then j->>'$.value' end) as wind_ms
-from oslo.weather_observations, unnest(from_json(observations, '["JSON"]')) as t(j)
-group by 1
-```
-
-`qualityCode` rides along inside that JSON, so a query can filter on
-observation quality — something a modelled source can't offer at all.
+| Pipeline | Notes |
+|---|---|
+| `bysykkel_trips` | [`pipelines/bysykkel_trips.md`](pipelines/bysykkel_trips.md) — monthly schedule, months listed by hand |
+| `bysykkel_stations` | [`pipelines/bysykkel_stations.md`](pipelines/bysykkel_stations.md) — grain per run, `station_id` as string |
+| `weather` | [`pipelines/weather.md`](pipelines/weather.md) — the Frost credential, the hardcoded time window |
+| `holidays` | [`pipelines/holidays.md`](pipelines/holidays.md) — years listed by hand |
 
 ## Credentials
 

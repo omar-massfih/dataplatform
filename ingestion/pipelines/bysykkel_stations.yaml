@@ -12,18 +12,8 @@ bronze:
     resources:
       - name: stations
         table_name: stations
-        # bronze appends: each run records the station list as it was that day,
-        # so a station that disappears is still in the history a trip can join
-        # to. Deduplicating to "current" belongs downstream.
         write_disposition: append
-        # kept inline, as sent: letting dlt shred station_area into a child
-        # table joined on ids it regenerates each run would be *more* shaping,
-        # not less
         max_table_nesting: 0
-        # NOT cast here, deliberately: GBFS sends station_id as a string while
-        # the trip feed sends a number. Reconciling them is a silver job — a
-        # `columns: {station_id: {data_type: bigint}}` hint would make bronze
-        # disagree with what the API actually returned.
         endpoint:
           path: station_information.json
           data_selector: data.stations
