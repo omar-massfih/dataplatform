@@ -1,8 +1,9 @@
 bronze:
-  pipeline_name: weather
+  pipeline_name: weather_bronze
   type: rest_api
-  destination: postgres
+  destination: filesystem
   dataset_name: oslo
+  loader_file_format: parquet
   schedule: "0 5 * * *"
   enabled: true
   source:
@@ -24,3 +25,18 @@ bronze:
             timeresolutions: PT1H
             levels: default
             referencetime: 2026-06-01T00:00:00Z/2100-01-01T00:00:00Z
+
+silver:
+  pipeline_name: weather
+  type: filesystem_source
+  destination: postgres
+  dataset_name: oslo
+  schedule: "30 5 * * *"
+  enabled: true
+  source:
+    resources:
+      - name: weather_observations
+        file_glob: "oslo/weather_observations/*/*.parquet"
+        table_name: weather_observations
+        write_disposition: merge
+        primary_key: [source_id, reference_time]

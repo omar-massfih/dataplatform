@@ -1,17 +1,31 @@
-# the same API -> warehouse path pipelines/holidays.yaml uses, but against a
-# 2 KB response and a single year
+# the same API -> bucket -> warehouse path the real pipelines use, but against
+# a 2 KB response and a single year
 bronze:
-  pipeline_name: holidays
+  pipeline_name: holidays_bronze
   type: rest_api
-  destination: duckdb
+  destination: filesystem
   dataset_name: cal
+  loader_file_format: parquet
   source:
     client:
       base_url: https://date.nager.at/api/v3/
       paginator: single_page
     resources:
       - name: no_2026
-        table_name: holidays
+        table_name: public_holidays
         write_disposition: append
         max_table_nesting: 0
         endpoint: { path: PublicHolidays/2026/NO }
+
+silver:
+  pipeline_name: holidays
+  type: filesystem_source
+  destination: duckdb
+  dataset_name: cal
+  source:
+    resources:
+      - name: holidays
+        file_glob: "cal/public_holidays/*/*.parquet"
+        table_name: holidays
+        write_disposition: merge
+        primary_key: [date, local_name]

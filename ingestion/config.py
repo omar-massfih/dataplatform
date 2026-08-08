@@ -11,9 +11,9 @@ rather than two. It rejects unknown keys outright, so a file may declare
 exactly `bronze`, and a layer only the fields below: a misspelt `enabld:` is
 an error rather than a setting that silently does nothing.
 
-`LAYERS` is still a tuple, and `parse` still returns a list, because a file
-having exactly one layer is a current fact rather than a structural one — a
-landing layer writing to a bucket was here before and may be again.
+A file declares both layers: `bronze` lands the API's response in object
+storage as Parquet, `silver` reads it back into Postgres. `parse` returns them
+in run order, and `run.py` runs them in that order so the files exist.
 
 "Source" in this module always means dlt's: the `source:` block handed to a
 builder. The file as a whole configures a *pipeline*, which is why they live
@@ -32,7 +32,12 @@ from dlt.common.validation import validate_dict
 
 from sources import SOURCE_TYPES
 
-LAYERS = ("bronze",)
+# in run order: bronze writes Parquet to the bucket, silver reads it back
+LAYERS = ("bronze", "silver")
+
+# only bronze is a faithful copy of the source; silver is where the casting,
+# deduplicating and filtering it forbids is supposed to happen
+RAW_LAYERS = ("bronze",)
 
 
 class ConfigError(Exception):
@@ -70,6 +75,7 @@ def resolved_destination(layer: Layer) -> str | None:
 
 class PipelineFile(TypedDict):
     bronze: Layer
+    silver: Layer
 
 
 def _check(spec: Any, doc: Any, where: str) -> None:
@@ -89,9 +95,6 @@ def _check_raw(source: dict, where: str) -> None:
 
     `write_disposition: merge` here is not malformed — dlt accepts it and the
     rows load — so nothing else would catch it.
-
-    Applied to every layer, because every layer is raw. A silver layer would
-    want these hints, and adding one means making this conditional.
 
     Knows `rest_api`'s block shape. With a second source type this belongs on
     `SourceType`, beside `spec` and `build`.
@@ -134,7 +137,8 @@ def parse(doc: Any, path: str = "<config>") -> list[Layer]:
             )
         _check(source_type.spec, layer["source"], f"{path}: {name}.source")
         # after _check, which is what establishes these are dicts
-        _check_raw(layer["source"], f"{path}: {name}.source")
+        if name in RAW_LAYERS:
+            _check_raw(layer["source"], f"{path}: {name}.source")
 
     return layers
 

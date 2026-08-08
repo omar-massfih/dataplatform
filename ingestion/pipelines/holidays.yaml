@@ -1,8 +1,9 @@
 bronze:
-  pipeline_name: holidays
+  pipeline_name: holidays_bronze
   type: rest_api
-  destination: postgres
+  destination: filesystem
   dataset_name: oslo
+  loader_file_format: parquet
   schedule: "0 3 2 1 *"
   enabled: true
   source:
@@ -20,3 +21,18 @@ bronze:
         endpoint: { path: PublicHolidays/2026/NO }
       - name: no_2027
         endpoint: { path: PublicHolidays/2027/NO }
+
+silver:
+  pipeline_name: holidays
+  type: filesystem_source
+  destination: postgres
+  dataset_name: oslo
+  schedule: "30 3 2 1 *"
+  enabled: true
+  source:
+    resources:
+      - name: public_holidays
+        file_glob: "oslo/public_holidays/*/*.parquet"
+        table_name: public_holidays
+        write_disposition: merge
+        primary_key: [date, local_name]

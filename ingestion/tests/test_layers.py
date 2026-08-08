@@ -69,7 +69,12 @@ def _pipeline(tmp_path, name: str, source_type: str | None = "rest_api"):
         "  dataset_name: y\n"
         "  source:\n"
         "    client: {base_url: 'https://example.test'}\n"
-        "    resources: [{name: r, endpoint: {path: p}}]\n"
+        "    resources: [{name: r, endpoint: {path: p}}]\n" + "silver:\n"
+        "  pipeline_name: s\n"
+        "  type: filesystem_source\n"
+        "  destination: duckdb\n"
+        "  dataset_name: y\n"
+        "  source: {resources: [{name: r, file_glob: 'g/*.parquet'}]}\n"
     )
     return cfg
 
@@ -97,18 +102,21 @@ def test_config_validated_before_anything_runs(tmp_path):
 
 def test_extra_top_level_key_rejected(tmp_path):
     cfg = _pipeline(tmp_path, "extra.yaml")
-    cfg.write_text(cfg.read_text() + "landing:\n  write_disposition: merge\n")
+    cfg.write_text(cfg.read_text() + "gold:\n  write_disposition: merge\n")
     r = run_pipeline_file(cfg, tmp_path)
     assert r.returncode != 0
-    assert "received unexpected fields `{'landing'}`" in (r.stdout + r.stderr)
+    assert "received unexpected fields `{'gold'}`" in (r.stdout + r.stderr)
 
 
 def test_missing_layer_rejected(tmp_path):
-    cfg = tmp_path / "no_bronze.yaml"
+    cfg = tmp_path / "no_layers.yaml"
     cfg.write_text("other:\n  pipeline_name: x\n")
     r = run_pipeline_file(cfg, tmp_path)
+    out = r.stdout + r.stderr
     assert r.returncode != 0
-    assert "missing required fields `{'bronze'}`" in (r.stdout + r.stderr)
+    # both are required; the set's order is not stable, so check names not text
+    assert "missing required fields" in out
+    assert "'bronze'" in out and "'silver'" in out
 
 
 @pytest.mark.parametrize(
@@ -116,7 +124,7 @@ def test_missing_layer_rejected(tmp_path):
     [
         (None, "expected a mapping"),  # an empty file
         (["a", "b"], "expected a mapping"),  # a sequence, not a mapping
-        ({"bronze": None}, "invalid type `NoneType`"),
+        ({"bronze": None, "silver": None}, "invalid type `NoneType`"),
     ],
     ids=["empty", "sequence", "blank-layer"],
 )
@@ -159,7 +167,12 @@ def test_rest_api_source_typo_rejected(tmp_path):
         "    client: {base_url: 'https://example.test'}\n"
         "    resources:\n"
         "      - name: r\n"
-        "        endpoint: {pathh: p}\n"
+        "        endpoint: {pathh: p}\n" + "silver:\n"
+        "  pipeline_name: s\n"
+        "  type: filesystem_source\n"
+        "  destination: duckdb\n"
+        "  dataset_name: y\n"
+        "  source: {resources: [{name: r, file_glob: 'g/*.parquet'}]}\n"
     )
     r = run_pipeline_file(cfg, tmp_path)
     assert r.returncode != 0
@@ -180,7 +193,12 @@ def test_write_disposition_typo_rejected(tmp_path):
         "    resources:\n"
         "      - name: r\n"
         "        write_disposition: mrge\n"
-        "        endpoint: {path: p}\n"
+        "        endpoint: {path: p}\n" + "silver:\n"
+        "  pipeline_name: s\n"
+        "  type: filesystem_source\n"
+        "  destination: duckdb\n"
+        "  dataset_name: y\n"
+        "  source: {resources: [{name: r, file_glob: 'g/*.parquet'}]}\n"
     )
     r = run_pipeline_file(cfg, tmp_path)
     assert r.returncode != 0
@@ -195,7 +213,14 @@ def _bronze(source: dict) -> dict:
             "dataset_name": "y",
             "destination": "duckdb",
             "source": {"client": {"base_url": "https://example.test"}, **source},
-        }
+        },
+        "silver": {
+            "pipeline_name": "s",
+            "type": "filesystem_source",
+            "dataset_name": "y",
+            "destination": "duckdb",
+            "source": {"resources": [{"name": "r", "file_glob": "g/*.parquet"}]},
+        },
     }
 
 
@@ -260,30 +285,38 @@ def test_shipped_pipeline_builds(path, monkeypatch):
 
 
 def test_pipeline_loads(tmp_path):
+    """bronze -> bucket -> silver, the whole path the real pipelines take."""
     fixture = REPO / "tests" / "fixtures" / "holidays.yaml"
-    r = run_pipeline_file(fixture, tmp_path)
+    bucket = f"file://{tmp_path / 'bucket'}"
+    env = {
+        "DESTINATION__FILESYSTEM__BUCKET_URL": bucket,
+        "SOURCES__FILESYSTEM__BUCKET_URL": bucket,
+    }
+    # no DLT_DESTINATION: the fixture's layers target different destinations,
+    # and a global override would force both onto one
+    r = run_pipeline_file(fixture, tmp_path, extra_env=env, dlt_destination=None)
     assert r.returncode == 0, r.stdout + r.stderr
-    con = open_db(tmp_path)
 
+    # bronze landed dated parquet, not jsonl
+    parquet = list((tmp_path / "bucket").rglob("*.parquet"))
+    assert parquet, "bronze wrote no parquet to the bucket"
+    assert parquet[0].parent.name.count("-") == 2, "expected a dated partition"
+
+    con = open_db(tmp_path)
     rows = con.execute("select count(*) from cal.holidays").fetchone()[0]
     assert rows > 0
     cols = {c[0] for c in con.execute("describe cal.holidays").fetchall()}
     assert {"date", "local_name"} <= cols
-    con.close()  # release the file lock before the next subprocess writes to it
+    con.close()  # release the file lock before the next subprocess writes
 
-    # duplicates are the point: they are what the API returned that run
-    r2 = run_pipeline_file(fixture, tmp_path)
+    # bronze appends a second file; silver merges, so its rows must not double
+    r2 = run_pipeline_file(fixture, tmp_path, extra_env=env, dlt_destination=None)
     assert r2.returncode == 0, r2.stdout + r2.stderr
+    assert len(list((tmp_path / "bucket").rglob("*.parquet"))) == len(parquet) + 1
+
     con2 = open_db(tmp_path)
     rows2 = con2.execute("select count(*) from cal.holidays").fetchone()[0]
-    assert rows2 == rows * 2, "append should accumulate, not merge"
-
-    # ...and stay tellable apart, which is what makes them useful not noise
-    loads = con2.execute(
-        "select count(distinct _dlt_load_id) from cal.holidays"
-    ).fetchone()[0]
-    assert loads == 2
-    distinct = con2.execute(
+    distinct2 = con2.execute(
         "select count(*) from (select distinct date, local_name from cal.holidays)"
     ).fetchone()[0]
-    assert distinct == rows
+    assert rows2 == distinct2 == rows

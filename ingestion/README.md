@@ -70,49 +70,53 @@ uv run python run.py pipelines/holidays.yaml pipelines/bysykkel_stations.yaml   
 uv run python orchestrator.py                                   # every pipeline, on its schedule, forever
 ```
 
-Every pipeline file declares **exactly one top-level key**, `bronze`, and
-`config.py` rejects a file with any other key or with it missing. There is no
-flat form and no optional layer, so a reader never has to work out which shape
-a given file is.
+Every pipeline file declares **exactly two top-level keys** — `bronze` and
+`silver` — and `config.py` rejects a file with any other key or with either
+missing. There is no flat form and no optional layer, so a reader never has to
+work out which shape a given file is.
 
-One file is one pipeline: the API loaded straight into Postgres, with the
-resource hints (`table_name`, `write_disposition`, `max_table_nesting`) on the
-resource that fetches it.
+They are separate pipelines because they cannot share one `dlt.pipeline()`
+run: bronze writes Parquet files to a bucket, silver loads a database.
 
-**Bronze is raw, in the strict sense.** Every resource is
+- **`bronze`** — `type: rest_api`, `destination: filesystem`. The API's
+  response, landed in object storage as Parquet.
+- **`silver`** — `type: filesystem_source`, `destination: postgres`. Those
+  files read back, deduplicated and typed into the tables you query.
+
+`run.py` runs bronze then silver, in that order. `orchestrator.py` schedules
+each as its own job, since they need different cadences — silver is scheduled
+after bronze so the files exist.
+
+**Bronze is raw, in the strict sense.** Every bronze resource is
 `write_disposition: append`, and nothing casts, filters, renames, joins or
 deduplicates. A row in bronze is what the API returned, on the run it was
-returned. That is the whole contract, and it is what makes the data
-reproducible: any downstream mistake can be fixed by rebuilding from bronze
-instead of re-requesting from a source that rate-limits, charges, changes its
-schema, or no longer serves data that old.
+returned. That is what makes the data reproducible: a downstream mistake is
+fixed by rebuilding silver from the bucket, not by re-requesting from a source
+that rate-limits, charges, changes its schema, or no longer serves data that
+old. For `bysykkel_trips` that saving is ~264 MB per rebuild.
 
 Two things follow that look like defects and aren't:
 
-- **Duplicates accumulate.** `weather` re-fetches its whole fixed window on
-  every run, so most rows repeat. Under `merge` that was silently idempotent;
-  appending records it honestly — those rows are evidence of what Frost
-  returned that day.
-- **Nothing is directly queryable as a current view.** `stations` holds one
-  row per station *per run*, not one row per station. Collapsing to "current"
-  needs `distinct on (station_id) ... order by _dlt_load_id desc`.
+- **Duplicates accumulate in the bucket.** `weather` re-fetches its whole
+  fixed window on every run, so most rows repeat. They are evidence of what
+  Frost returned that day.
+- **Bronze is not a current view.** `stations` holds one row per station *per
+  run*. Silver is what collapses that, merging on `station_id`.
 
-**`config.py` enforces this, it does not just document it.** A raw layer that
-sets `write_disposition` to anything but `append`, or sets `primary_key` at
-all, is rejected at parse time — in `resource_defaults` as well as on an
-individual resource. Unlike a typo, `merge` here is not malformed: dlt accepts
-it, the pipeline runs, the rows load. It just quietly stops being bronze, and
-nothing downstream would notice. Rejecting also beats silently overriding —
-a config that says `merge` while the runner appends is worse than one that
-refuses to start.
+**`config.py` enforces the contract, it does not just document it.** A layer
+in `RAW_LAYERS` that sets `write_disposition` to anything but `append`, or
+sets `primary_key` at all, is rejected at parse time — in `resource_defaults`
+as well as on an individual resource. Unlike a typo, `merge` there is not
+malformed: dlt accepts it, the pipeline runs, the rows load. It just quietly
+stops being bronze, and nothing downstream would notice. Rejecting also beats
+silently overriding — a config that says `merge` while the runner appends is
+worse than one that refuses to start.
 
-It applies to every layer, because every layer is raw. A silver layer would
-want exactly these hints, and adding one means making the check conditional.
-
-Both are silver's problem, and silver does not exist yet. Deduplication keys
-are recorded in each pipeline's comments so the knowledge survives until it
-does — `(date, local_name)` for holidays, `(source_id, reference_time)` for
-weather, `(started_at, start_station_id, end_station_id)` for trips.
+`RAW_LAYERS` is `("bronze",)`, not every layer: silver is precisely where the
+casting and deduplicating bronze forbids is supposed to happen. Its keys are
+`(date, local_name)` for holidays, `(source_id, reference_time)` for weather,
+`(started_at, start_station_id, end_station_id)` for trips, and `station_id`
+for stations — which is also where GBFS's string id is cast to `bigint`.
 
 dlt stamps `_dlt_load_id` on every row, joinable to `_dlt_loads` for the
 ingest timestamp, so the lineage bronze wants comes for free.
@@ -121,21 +125,19 @@ ingest timestamp, so the lineage bronze wants comes for free.
 a nested array inline exactly as sent. Letting dlt shred it into child tables
 joined on ids it regenerates each run would be *more* processing, not less.
 
-**There was a landing layer, and there isn't now.** It wrote each API response
-to a Parquet bucket, and bronze read those files back with
-`type: filesystem_source`. It bought one real thing: bronze could be reshaped
-— change a primary key, fix a type — by re-reading the bucket instead of
-re-downloading. For `bysykkel_trips` that is ~264 MB per run, so the saving
-was not theoretical.
+**Not dlt's `staging=` parameter.** That looks like the same idea and isn't.
+Staging lets a warehouse bulk-`COPY` from object storage during a load: the
+files belong to one load package, `truncate_staging_dataset` can wipe them,
+and nothing re-reads them. Bronze is kept and re-read. It also cannot be used
+here regardless: Postgres is not a `SupportsStagingDestination`, so dlt raises
+`DestinationLoadingViaStagingNotSupported`.
 
-It cost two pipelines per file, an S3-compatible bucket in every
-environment, two credential namespaces for the same bucket, a second builder,
-and a `modification_date` incremental whose correctness depended on landing
-rewriting files with fresh mtimes. For a repo this size that was more moving
-parts than the replay was worth, so it's gone. `git log` has it if it should
-come back — the layer key is still called `bronze` and `config.py` still
-returns a list of layers, so re-adding one is a config change rather than a
-rewrite.
+Bronze files are written under a dated layout,
+`{table_name}/{YYYY}-{MM}-{DD}/{load_id}.{file_id}.{ext}`, which is why each
+silver `file_glob` carries a `*/` for the date directory. The layout lives in
+`run.py` rather than the environment precisely so it cannot drift from those
+globs — if it did, silver would silently match nothing. dlt permits only
+`{schema_name}` ahead of `{table_name}`, so the date nests underneath.
 
 The consequence to know: **a run re-downloads whatever its window covers.**
 `weather` re-fetches its whole fixed window every day. `trips` re-fetches
@@ -145,7 +147,7 @@ produced rows we already had. `merge` used to hide that by making the repeat
 idempotent — appending made it visible, and the fetch is what got fixed.
 
 Each pipeline config sets a `type` (selects an entry in `sources/` —
-currently only `rest_api`), `pipeline_name`, `destination`,
+`rest_api` or `filesystem_source`), `pipeline_name`, `destination`,
 `dataset_name`, `schedule`, and a `source` block. A few runner-specific
 extras:
 
@@ -274,18 +276,16 @@ dlt reads the Postgres connection string from the `DESTINATION__POSTGRES__CREDEN
 env var (a libpq DSN) — so nothing here is tied to a specific host, cluster, or
 deployment. Point it at any Postgres; see `.env.example`.
 
-Postgres is the only destination a shipped pipeline writes to, so that one
-variable is all you need. `pipelines/weather.yaml` additionally reads met.no's
-Frost API, which authenticates with HTTP basic — client id as the username,
-empty password, from `CREDENTIALS__USERNAME` / `CREDENTIALS__PASSWORD`.
+`pipelines/weather.yaml` additionally reads met.no's Frost API, which
+authenticates with HTTP basic — client id as the username, empty password,
+from `CREDENTIALS__USERNAME` / `CREDENTIALS__PASSWORD`.
 
-No object storage is required any more. While there was a landing layer this
-also needed an S3-compatible bucket — [Garage](https://garagehq.deuxfleurs.fr/)
-in production, deployed alongside this in the `platform` repo — under two
-separate config namespaces for the same bucket
-(`DESTINATION__FILESYSTEM__*` for writing, `SOURCES__FILESYSTEM__*` for
-reading). Removing the layer removed all of it; `.env.example` keeps the
-commented-out block for whenever a bucket comes back.
+Bronze needs an S3-compatible bucket — [Garage](https://garagehq.deuxfleurs.fr/)
+in production, deployed alongside this in the `platform` repo; locally any
+S3-compatible endpoint works, including a bare `file://` path, which is how
+the test suite runs it. Note the **two separate config namespaces for the same
+bucket**: `DESTINATION__FILESYSTEM__*` is bronze writing,
+`SOURCES__FILESYSTEM__*` is silver reading.
 
 Where the pipeline runs is `orchestrator.py` (the Dockerfile's default command),
 a single long-running process that fires each pipeline on its own `schedule`.

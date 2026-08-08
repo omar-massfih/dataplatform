@@ -1,8 +1,9 @@
 bronze:
-  pipeline_name: bysykkel_stations
+  pipeline_name: bysykkel_stations_bronze
   type: rest_api
-  destination: postgres
+  destination: filesystem
   dataset_name: oslo
+  loader_file_format: parquet
   schedule: "0 4 * * *"
   enabled: true
   source:
@@ -17,3 +18,20 @@ bronze:
         endpoint:
           path: station_information.json
           data_selector: data.stations
+
+silver:
+  pipeline_name: bysykkel_stations
+  type: filesystem_source
+  destination: postgres
+  dataset_name: oslo
+  schedule: "30 4 * * *"
+  enabled: true
+  source:
+    resources:
+      - name: stations
+        file_glob: "oslo/stations/*/*.parquet"
+        table_name: stations
+        write_disposition: merge
+        primary_key: [station_id]
+        columns:
+          station_id: { data_type: bigint }

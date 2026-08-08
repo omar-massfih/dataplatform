@@ -1,8 +1,9 @@
 bronze:
-  pipeline_name: bysykkel_trips
+  pipeline_name: bysykkel_trips_bronze
   type: rest_api
-  destination: postgres
+  destination: filesystem
   dataset_name: oslo
+  loader_file_format: parquet
   schedule: "30 3 2 * *"
   enabled: true
   source:
@@ -19,3 +20,18 @@ bronze:
         endpoint: { path: "2026/07.json" }
       - name: m_2026_08
         endpoint: { path: "2026/08.json" }
+
+silver:
+  pipeline_name: bysykkel_trips
+  type: filesystem_source
+  destination: postgres
+  dataset_name: oslo
+  schedule: "0 5 2 * *"
+  enabled: true
+  source:
+    resources:
+      - name: trips
+        file_glob: "oslo/trips/*/*.parquet"
+        table_name: trips
+        write_disposition: merge
+        primary_key: [started_at, start_station_id, end_station_id]

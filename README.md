@@ -3,7 +3,7 @@
 A small, self-hosted data platform, built to learn how the pieces actually fit
 together rather than to be a product. It ingests public Oslo data into Postgres
 and organises it as a [medallion architecture](https://en.wikipedia.org/wiki/Data_lakehouse)
-— currently just bronze.
+— currently bronze and silver.
 
 ## The layers
 
@@ -14,8 +14,8 @@ going back to the source.
 
 | Tier | Holds | Shaped by | Here |
 |---|---|---|---|
-| **bronze** | records exactly as the source sent them | ingestion only | ✅ `ingestion/` |
-| **silver** | cleaned, typed, deduplicated, conformed entities | data-quality rules | planned |
+| **bronze** | records exactly as the source sent them, as Parquet in object storage | ingestion only | ✅ `ingestion/` |
+| **silver** | cleaned, typed, deduplicated, conformed entities, in Postgres | data-quality rules | ✅ `ingestion/` |
 | **gold** | aggregates and metrics | the questions being asked | not started |
 
 **Bronze** is a faithful copy of the source *inside* the warehouse. Nothing is
@@ -55,13 +55,13 @@ shared but the repo, so a tool with awkward pins (dbt is the usual offender)
 can't drag the others with it.
 
 ```
-ingestion/      extract & load — dlt pipelines, API -> Postgres (bronze)
+ingestion/      extract & load — dlt pipelines, API -> Garage -> Postgres
 .github/        CI, path-filtered per component
 ```
 
 | Component | Status | What it owns |
 |---|---|---|
-| [`ingestion/`](ingestion/) | working | bronze |
+| [`ingestion/`](ingestion/) | working | bronze, silver |
 
 ## The data
 
