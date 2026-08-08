@@ -32,8 +32,12 @@ from dlt.common.validation import validate_dict
 
 from sources import SOURCE_TYPES
 
-# one layer, so one pipeline: the API straight into the warehouse
 LAYERS = ("bronze",)
+
+# Layers that must stay a faithful copy of what the source returned. Named
+# rather than assumed to be all of them: `LAYERS` is a tuple on purpose, and a
+# silver layer would want exactly the hints this rejects.
+RAW_LAYERS = ("bronze",)
 
 
 class ConfigError(Exception):
@@ -87,6 +91,38 @@ def _check(spec: Any, doc: Any, where: str) -> None:
         raise ConfigError(str(err)) from err
 
 
+def _check_raw(source: dict, where: str) -> None:
+    """Reject hints that would stop a raw layer being raw.
+
+    Unlike a typo, `write_disposition: merge` here is not malformed — dlt
+    accepts it, the pipeline runs, the rows load. It just quietly stops being
+    bronze, and nothing else would catch that. Rejecting beats silently
+    overriding: a config that says `merge` while the runner appends is worse
+    than one that fails to start.
+
+    Knows `rest_api`'s block shape. With a second source type this belongs on
+    `SourceType`, beside `spec` and `build`.
+    """
+    for block in [source.get("resource_defaults"), *source.get("resources", [])]:
+        # resource_defaults is optional, and a `resources:` entry may be a
+        # bare string naming an endpoint
+        if not isinstance(block, dict):
+            continue
+        disposition = block.get("write_disposition")
+        if disposition is not None and disposition != "append":
+            raise ConfigError(
+                f"{where}: write_disposition: {disposition!r} — a raw layer "
+                "appends what the source returned; deduplicating is a job for "
+                "whatever reads it"
+            )
+        if "primary_key" in block:
+            raise ConfigError(
+                f"{where}: primary_key — a raw layer has no key, because it "
+                "keeps every row the source sent; the layer that deduplicates "
+                "is where the key belongs"
+            )
+
+
 def parse(doc: Any, path: str = "<config>") -> list[Layer]:
     """Validate a whole pipeline doc, then return its layers in run order."""
     _check(PipelineFile, doc, path)
@@ -94,9 +130,7 @@ def parse(doc: Any, path: str = "<config>") -> list[Layer]:
     layers = [doc[name] for name in LAYERS]
     for name, layer in zip(LAYERS, layers, strict=True):
         # the registry is the source of truth for what `type` may be, so it's
-        # checked here rather than as a Literal that would drift from it.
-        # Looked up once: spec and builder come from the same entry, so they
-        # cannot disagree about which types exist.
+        # checked here rather than as a Literal that would drift from it
         source_type = SOURCE_TYPES.get(layer["type"])
         if source_type is None:
             raise ConfigError(
@@ -111,6 +145,10 @@ def parse(doc: Any, path: str = "<config>") -> list[Layer]:
         # checked here rather than at build time, so a typo fails at startup
         # instead of whenever the job fires
         _check(source_type.spec, layer["source"], f"{path}: {name}.source")
+        # shape first, then policy: _check_raw can index into a block only
+        # because dlt's spec has already established it is one
+        if name in RAW_LAYERS:
+            _check_raw(layer["source"], f"{path}: {name}.source")
 
     return layers
 

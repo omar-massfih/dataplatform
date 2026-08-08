@@ -190,6 +190,69 @@ def test_write_disposition_typo_rejected(tmp_path):
     assert "mrge" in (r.stdout + r.stderr)
 
 
+# ---- bronze is raw, and the config layer enforces it (no network) -----------
+
+
+def _bronze(source: dict) -> dict:
+    return {
+        "bronze": {
+            "pipeline_name": "x",
+            "type": "rest_api",
+            "dataset_name": "y",
+            "destination": "duckdb",
+            "source": {"client": {"base_url": "https://example.test"}, **source},
+        }
+    }
+
+
+def _resource(**hints) -> dict:
+    return {"resources": [{"name": "r", "endpoint": {"path": "p"}, **hints}]}
+
+
+@pytest.mark.parametrize(
+    "source, expected",
+    [
+        (_resource(write_disposition="merge"), "write_disposition"),
+        (_resource(write_disposition="replace"), "write_disposition"),
+        (_resource(primary_key=["id"]), "primary_key"),
+        # the same hints one level up, where resource_defaults applies them to
+        # every resource at once — the easier place to miss
+        (
+            {"resource_defaults": {"write_disposition": "merge"}, **_resource()},
+            "write_disposition",
+        ),
+        ({"resource_defaults": {"primary_key": ["id"]}, **_resource()}, "primary_key"),
+    ],
+    ids=["merge", "replace", "primary-key", "defaults-merge", "defaults-primary-key"],
+)
+def test_bronze_rejects_deduplicating_hints(source, expected):
+    """A `merge` in bronze is not malformed — dlt would accept it and the rows
+    would load. It just stops being a raw tier, so config.py is the only thing
+    that can catch it."""
+    with pytest.raises(ConfigError, match=expected):
+        parse(_bronze(source), "x.yaml")
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        _resource(),  # absent: dlt's own default is already append
+        _resource(write_disposition="append"),
+        {"resource_defaults": {"write_disposition": "append"}, **_resource()},
+    ],
+    ids=["absent", "explicit", "in-defaults"],
+)
+def test_bronze_accepts_append(source):
+    assert parse(_bronze(source), "x.yaml")
+
+
+def test_every_shipped_pipeline_is_raw():
+    """The rule and the shipped configs can't drift apart: parse() enforces it,
+    so this failing means a pipeline stopped being bronze."""
+    for path in sorted((REPO / "pipelines").glob("*.yaml")):
+        parse(yaml.safe_load(path.read_text()), str(path))
+
+
 # ---- shipped pipeline configs actually build (no network) -------------------
 
 
@@ -222,17 +285,14 @@ def test_pipeline_loads(tmp_path):
     assert {"date", "local_name"} <= cols
     con.close()  # release the file lock before the next subprocess writes to it
 
-    # bronze appends, so a second run records the same response again rather
-    # than collapsing into it. Duplicate rows are the point: they are what the
-    # API returned that run. Deduplication is silver's job, not bronze's.
+    # duplicates are the point: they are what the API returned that run
     r2 = run_pipeline_file(fixture, tmp_path)
     assert r2.returncode == 0, r2.stdout + r2.stderr
     con2 = open_db(tmp_path)
     rows2 = con2.execute("select count(*) from cal.holidays").fetchone()[0]
     assert rows2 == rows * 2, "append should accumulate, not merge"
 
-    # ...and the two loads stay tellable apart, which is what makes the
-    # duplicates useful rather than just noise
+    # ...and stay tellable apart, which is what makes them useful not noise
     loads = con2.execute(
         "select count(distinct _dlt_load_id) from cal.holidays"
     ).fetchone()[0]
