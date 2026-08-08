@@ -16,16 +16,16 @@ pre-commit install               # from the repo root; formats Python with ruff
 ```
 
 Run things with `uv run` (no manual venv activation needed), e.g.
-`uv run pytest` or `uv run python run.py sources/holidays.yaml`.
+`uv run pytest` or `uv run python run.py pipelines/holidays.yaml`.
 
 ## Layout
 
 ```
 run.py          runs a validated pipeline — dispatches on `type`, hands it to dlt
-config.py       reads and validates a source YAML (dlt's validate_dict); nothing runs unvalidated
+config.py       reads and validates a pipeline YAML (dlt's validate_dict); nothing runs unvalidated
 orchestrator.py runs forever, firing each pipeline on its YAML `schedule` (cron)
-builders/       one module per source type (rest_api); registered in BUILDERS
-sources/        one declarative YAML per source (the actual pipeline definitions)
+builders/       one module per source type (rest_api); in SOURCE_BUILDERS
+pipelines/      one declarative YAML per pipeline (the actual definitions)
 Dockerfile      image used to run the orchestrator in-cluster
 pyproject.toml  this component's own deps — not shared with the rest of the repo
 ```
@@ -35,35 +35,35 @@ CI lives at the repo root (`.github/workflows/`) and is path-filtered to
 
 ## Quickstart
 
-Point at a Postgres and run the smallest bundled source:
+Point at a Postgres and run the smallest bundled pipeline:
 
 ```sh
 export DESTINATION__POSTGRES__CREDENTIALS="postgresql://user:pass@localhost:5432/mydb"
-uv run python run.py sources/holidays.yaml
+uv run python run.py pipelines/holidays.yaml
 uv run dlt pipeline holidays show   # inspect what landed
 ```
 
 New to dlt? `dlt init <source> postgres` scaffolds a verified source to explore.
 
-## Sources
+## Pipelines
 
-Sources are **declarative**: each is a YAML file under `sources/` describing a
+Pipelines are **declarative**: each is a YAML file under `pipelines/` describing a
 [dlt `rest_api` source](https://dlthub.com/docs/dlt-ecosystem/verified-sources/rest_api/basic),
-run by one generic runner — `run.py`. Adding a source (or another location) is a
-YAML edit, no new Python.
+run by one generic runner — `run.py`. Adding a pipeline (or another location) is
+a YAML edit, no new Python.
 
 ```sh
-uv run python run.py sources/holidays.yaml                          # one file, once
-uv run python run.py sources/holidays.yaml sources/bysykkel_stations.yaml   # several, once
+uv run python run.py pipelines/holidays.yaml                          # one file, once
+uv run python run.py pipelines/holidays.yaml pipelines/bysykkel_stations.yaml   # several, once
 uv run python orchestrator.py                                   # every pipeline, on its schedule, forever
 ```
 
-Every source file declares **exactly one top-level key**, `bronze`, and
+Every pipeline file declares **exactly one top-level key**, `bronze`, and
 `config.py` rejects a file with any other key or with it missing. There is no
 flat form and no optional layer, so a reader never has to work out which shape
 a given file is.
 
-A source is one pipeline: the API loaded straight into Postgres, with the
+One file is one pipeline: the API loaded straight into Postgres, with the
 shaping hints (`table_name`, `write_disposition`, `primary_key`, `columns`,
 `max_table_nesting`) on the resource that fetches it.
 
@@ -74,7 +74,7 @@ to a Parquet bucket, and bronze read those files back with
 re-downloading. For `bysykkel_trips` that is ~264 MB per run, so the saving
 was not theoretical.
 
-It cost two pipelines per source, an S3-compatible bucket in every
+It cost two pipelines per file, an S3-compatible bucket in every
 environment, two credential namespaces for the same bucket, a second builder,
 and a `modification_date` incremental whose correctness depended on landing
 rewriting files with fresh mtimes. For a repo this size that was more moving
@@ -129,8 +129,8 @@ unknown keys through them — a typo'd `pathh:` or `table_nam:` validates clean.
 dlt checks its own shapes properly, including field *values*, so
 `write_disposition: mrge` and `columns.<c>.data_type: bigintt` fail too.
 
-That runs at parse time, so a typo anywhere in a source fails at startup
-rather than whenever the job happens to fire.
+That runs at parse time, so a typo anywhere in a pipeline file fails at
+startup rather than whenever the job happens to fire.
 
 - **`rest_api`** (`builders/`) takes a `resources:` list. Its `source` block
   is handed to dlt untouched, so everything in it — `client`,
@@ -138,10 +138,10 @@ rather than whenever the job happens to fire.
   `rest_api_resources` config, named exactly as dlt names it, and the shaping
   hints (`table_name`, `write_disposition`, `primary_key`, `columns`,
   `max_table_nesting`) are dlt resource hints sitting on the same resource.
-  The builder is one line: `BUILDERS` maps the `type` to
+  The builder is one line: `SOURCE_BUILDERS` maps the `type` to
   `rest_api_resources` itself.
 - **`loader_file_format`** overrides the destination's default staging
-  format. No shipped source sets it — Postgres's default is what you want. It
+  format. No shipped pipeline sets it — Postgres's default is what you want. It
   earned its place when landing wrote Parquet to a bucket, and stays supported
   for a destination that needs it.
 - **`max_table_nesting: 0`** on a resource with a nested field keeps that
@@ -167,7 +167,7 @@ real gap to solve then, not preemptively.
 
 ## The Oslo dataset
 
-Every source loads into one Postgres schema, `oslo`, on purpose — the tables
+Every pipeline loads into one Postgres schema, `oslo`, on purpose — the tables
 are meant to be queried together, and joins are easiest when the inputs are
 neighbours. The shape is one fact table and three dimensions.
 
@@ -198,7 +198,7 @@ reading the docs:
 
 ### bysykkel_trips — the fact table
 
-`sources/bysykkel_trips.yaml` loads historical trips from
+`pipelines/bysykkel_trips.yaml` loads historical trips from
 [Oslo Bysykkel's open data](https://oslobysykkel.no/apne-data/historisk). The
 monthly files are ~88 MB each.
 
@@ -241,14 +241,14 @@ month boundary. That's the one sharp edge in this repo.
   the path, so a new year is one more line; unlike them the schedule is
   annual, so the cost is trivial.
 
-#### weather is the one source needing a credential
+#### weather is the one pipeline needing a credential
 
 Frost authenticates with HTTP basic: your **client id as the username** and an
 **empty password**. Registration is free and instant at
 [frost.met.no/auth/requestCredentials.html](https://frost.met.no/auth/requestCredentials.html).
 dlt's built-in `http_basic` covers it, so the YAML says only `auth: http_basic`
 and the value comes from env (`CREDENTIALS__USERNAME`) — nothing secret is
-written into a source file. The client *secret* is not used at all: Frost only
+written into a pipeline file. The client *secret* is not used at all: Frost only
 needs it for non-public data, and this reads none.
 
 That env var is dlt's **unscoped** credential namespace, so it applies to any
@@ -256,7 +256,7 @@ That env var is dlt's **unscoped** credential namespace, so it applies to any
 basic-auth source would silently pick up the same values and need scoping.
 
 Note the credential is resolved at **build** time, not just at run time —
-which is why `test_shipped_source_builds` sets a dummy one.
+which is why `test_shipped_pipeline_builds` sets a dummy one.
 
 Three query parameters do real work:
 
@@ -303,8 +303,8 @@ dlt reads the Postgres connection string from the `DESTINATION__POSTGRES__CREDEN
 env var (a libpq DSN) — so nothing here is tied to a specific host, cluster, or
 deployment. Point it at any Postgres; see `.env.example`.
 
-Postgres is the only destination a shipped source writes to, so that one
-variable is all you need. `sources/weather.yaml` additionally reads met.no's
+Postgres is the only destination a shipped pipeline writes to, so that one
+variable is all you need. `pipelines/weather.yaml` additionally reads met.no's
 Frost API, which authenticates with HTTP basic — client id as the username,
 empty password, from `CREDENTIALS__USERNAME` / `CREDENTIALS__PASSWORD`.
 
@@ -317,13 +317,13 @@ reading). Removing the layer removed all of it; `.env.example` keeps the
 commented-out block for whenever a bucket comes back.
 
 Where the pipeline runs is `orchestrator.py` (the Dockerfile's default command),
-a single long-running process that fires each source on its own `schedule`.
+a single long-running process that fires each pipeline on its own `schedule`.
 Credentials still come in from outside — e.g. injected from a Kubernetes Secret
 into the Deployment running the image.
 
 ## Notes
 
-- Declarative source configs go in `sources/`; `run.py` runs them once, `orchestrator.py` runs them on schedule.
+- Declarative pipeline configs go in `pipelines/`; `run.py` runs them once, `orchestrator.py` runs them on schedule.
 - Credentials come from env (`DESTINATION__POSTGRES__CREDENTIALS`) — never commit them; `.env` is git-ignored.
 - dlt's local working state (`.dlt/pipelines/`) is git-ignored.
 

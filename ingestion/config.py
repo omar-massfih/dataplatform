@@ -1,4 +1,4 @@
-"""Source configs: read a YAML file, validate it, hand back runnable pipelines.
+"""Pipeline configs: read a YAML file, validate it, hand back runnable layers.
 
 Everything a config could get wrong is caught here, once, before anything
 executes — so `run.py` and `orchestrator.py` read a validated object rather
@@ -7,13 +7,17 @@ fails at startup instead of whenever the job happens to fire.
 
 Everything is a `TypedDict` checked by dlt's own `validate_dict`, the same
 validator the `rest_api` `source:` block goes through — one validation system
-rather than two. It rejects unknown keys outright, so a source may declare
+rather than two. It rejects unknown keys outright, so a file may declare
 exactly `bronze`, and a layer only the fields below: a misspelt `enabld:` is
 an error rather than a setting that silently does nothing.
 
-`LAYERS` is still a tuple, and `parse` still returns a list, because a source
+`LAYERS` is still a tuple, and `parse` still returns a list, because a file
 having exactly one layer is a current fact rather than a structural one — a
 landing layer writing to a bucket was here before and may be again.
+
+"Source" in this module always means dlt's: the `source:` block handed to a
+builder. The file as a whole configures a *pipeline*, which is why they live
+in `pipelines/`.
 """
 
 from __future__ import annotations
@@ -27,14 +31,14 @@ from dlt.common.exceptions import DictValidationException
 from dlt.common.validation import validate_dict
 from dlt.sources.rest_api.typing import RESTAPIConfig
 
-from builders import BUILDERS
+from builders import SOURCE_BUILDERS
 
-# a source is one pipeline: the API straight into the warehouse
+# one layer, so one pipeline: the API straight into the warehouse
 LAYERS = ("bronze",)
 
 
 class ConfigError(Exception):
-    """A source config that can't be run. Raised where the problem is found,
+    """A pipeline config that can't be run. Raised where the problem is found,
     handled by whichever caller can decide what to do about it."""
 
 
@@ -67,7 +71,7 @@ def resolved_destination(layer: Layer) -> str | None:
     return os.getenv("DLT_DESTINATION") or layer.get("destination")
 
 
-class Source(TypedDict):
+class PipelineFile(TypedDict):
     bronze: Layer
 
 
@@ -91,17 +95,17 @@ def _check(spec: Any, doc: Any, where: str) -> None:
 
 
 def parse(doc: Any, path: str = "<config>") -> list[Layer]:
-    """Validate a whole source doc, then return its layers in run order."""
-    _check(Source, doc, path)
+    """Validate a whole pipeline doc, then return its layers in run order."""
+    _check(PipelineFile, doc, path)
 
     layers = [doc[name] for name in LAYERS]
     for name, layer in zip(LAYERS, layers):
         # the registry is the source of truth for what `type` may be, so it's
-        # checked here rather than as a Literal that would drift from BUILDERS
-        if layer["type"] not in BUILDERS:
+        # checked here rather than as a Literal that would drift from it
+        if layer["type"] not in SOURCE_BUILDERS:
             raise ConfigError(
                 f"{path}: {name}.type: unknown source type "
-                f"(have: {', '.join(BUILDERS)})"
+                f"(have: {', '.join(SOURCE_BUILDERS)})"
             )
         # destination can come from the environment, so it can't be a required key
         if not resolved_destination(layer):
@@ -116,7 +120,7 @@ def parse(doc: Any, path: str = "<config>") -> list[Layer]:
 
 
 def load(path: str) -> list[Layer]:
-    """Read and validate one source file. Lets OSError through — a path that
+    """Read and validate one pipeline file. Lets OSError through — a path that
     can't be opened is the caller's problem, not a malformed config."""
     with open(path, encoding="utf-8") as f:
         try:

@@ -1,9 +1,9 @@
-"""Verify a source works end-to-end against DuckDB.
+"""Verify a pipeline works end-to-end against DuckDB.
 
 - dispatch (run.py): picks a builder by `type`, rejects unknown/missing ones
-- full stack: source YAML -> builder -> runner -> DuckDB, real schema + rows
-- every shipped sources/*.yaml parses and builds (no network)
-- structure: a source declares exactly `bronze`, nothing else
+- full stack: pipeline YAML -> builder -> runner -> DuckDB, real schema + rows
+- every shipped pipelines/*.yaml parses and builds (no network)
+- structure: a pipeline file declares exactly `bronze`, nothing else
 
 DuckDB (not Postgres) keeps this hermetic — only the API call goes out. Each
 subprocess gets its own HOME so dlt's pipeline state / db file stay isolated.
@@ -25,11 +25,11 @@ import yaml
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
-from builders import BUILDERS  # noqa: E402
+from builders import SOURCE_BUILDERS  # noqa: E402
 from config import ConfigError, parse  # noqa: E402
 
 
-def run_source(
+def run_pipeline_file(
     yaml_path: Path,
     workdir: Path,
     extra_env: dict | None = None,
@@ -58,10 +58,10 @@ def open_db(workdir: Path) -> duckdb.DuckDBPyConnection:
 
 
 def test_rest_api_builder_registered():
-    assert "rest_api" in BUILDERS
+    assert "rest_api" in SOURCE_BUILDERS
 
 
-def _source(tmp_path, name: str, source_type: str | None = "rest_api"):
+def _pipeline(tmp_path, name: str, source_type: str | None = "rest_api"):
     """Smallest config the runner accepts: one layer, nothing else."""
     cfg = tmp_path / name
     cfg.write_text(
@@ -78,30 +78,30 @@ def _source(tmp_path, name: str, source_type: str | None = "rest_api"):
 
 
 def test_unknown_type_rejected(tmp_path):
-    r = run_source(_source(tmp_path, "bad.yaml", "nope"), tmp_path)
+    r = run_pipeline_file(_pipeline(tmp_path, "bad.yaml", "nope"), tmp_path)
     assert r.returncode != 0
     assert "unknown source type" in (r.stdout + r.stderr)
 
 
 def test_missing_type_rejected(tmp_path):
-    r = run_source(_source(tmp_path, "no_type.yaml", None), tmp_path)
+    r = run_pipeline_file(_pipeline(tmp_path, "no_type.yaml", None), tmp_path)
     assert r.returncode != 0
     assert "missing required fields `{'type'}`" in (r.stdout + r.stderr)
 
 
 def test_config_validated_before_anything_runs(tmp_path):
     """A bad config produces no pipeline at all, not a half-run one."""
-    cfg = _source(tmp_path, "bad_type.yaml", "nope")
-    r = run_source(cfg, tmp_path)
+    cfg = _pipeline(tmp_path, "bad_type.yaml", "nope")
+    r = run_pipeline_file(cfg, tmp_path)
     assert r.returncode != 0
     assert "bronze.type: unknown source type" in (r.stdout + r.stderr)
     assert not list(tmp_path.rglob("*.duckdb")), "a pipeline ran despite a bad config"
 
 
 def test_extra_top_level_key_rejected(tmp_path):
-    cfg = _source(tmp_path, "extra.yaml")
+    cfg = _pipeline(tmp_path, "extra.yaml")
     cfg.write_text(cfg.read_text() + "landing:\n  write_disposition: merge\n")
-    r = run_source(cfg, tmp_path)
+    r = run_pipeline_file(cfg, tmp_path)
     assert r.returncode != 0
     assert "received unexpected fields `{'landing'}`" in (r.stdout + r.stderr)
 
@@ -109,7 +109,7 @@ def test_extra_top_level_key_rejected(tmp_path):
 def test_missing_layer_rejected(tmp_path):
     cfg = tmp_path / "no_bronze.yaml"
     cfg.write_text("other:\n  pipeline_name: x\n")
-    r = run_source(cfg, tmp_path)
+    r = run_pipeline_file(cfg, tmp_path)
     assert r.returncode != 0
     assert "missing required fields `{'bronze'}`" in (r.stdout + r.stderr)
 
@@ -142,7 +142,7 @@ def test_config_error_is_catchable_as_exception():
 def test_malformed_config_reports_without_traceback(tmp_path):
     cfg = tmp_path / "empty.yaml"
     cfg.write_text("")
-    r = run_source(cfg, tmp_path)
+    r = run_pipeline_file(cfg, tmp_path)
     assert r.returncode == 1
     assert "Traceback" not in (r.stdout + r.stderr)
     assert "expected a mapping" in (r.stdout + r.stderr)
@@ -164,7 +164,7 @@ def test_rest_api_source_typo_rejected(tmp_path):
         "      - name: r\n"
         "        endpoint: {pathh: p}\n"
     )
-    r = run_source(cfg, tmp_path)
+    r = run_pipeline_file(cfg, tmp_path)
     assert r.returncode != 0
     assert "bronze.source" in (r.stdout + r.stderr)
 
@@ -185,34 +185,34 @@ def test_write_disposition_typo_rejected(tmp_path):
         "        write_disposition: mrge\n"
         "        endpoint: {path: p}\n"
     )
-    r = run_source(cfg, tmp_path)
+    r = run_pipeline_file(cfg, tmp_path)
     assert r.returncode != 0
     assert "mrge" in (r.stdout + r.stderr)
 
 
-# ---- shipped source configs actually build (no network) ---------------------
+# ---- shipped pipeline configs actually build (no network) -------------------
 
 
 @pytest.mark.parametrize(
-    "path", sorted((REPO / "sources").glob("*.yaml")), ids=lambda p: p.stem
+    "path", sorted((REPO / "pipelines").glob("*.yaml")), ids=lambda p: p.stem
 )
-def test_shipped_source_builds(path, monkeypatch):
+def test_shipped_pipeline_builds(path, monkeypatch):
     """Catch a typo'd YAML key here rather than at 03:00 in cron."""
     # a source with `auth:` resolves its credentials at *build* time, not just
     # at run time — a dummy is enough to check config shape without a real one
     monkeypatch.setenv("CREDENTIALS__USERNAME", "test-client-id")
     monkeypatch.setenv("CREDENTIALS__PASSWORD", "")
     for layer in parse(yaml.safe_load(path.read_text())):
-        resources = BUILDERS[layer["type"]](layer["source"])
+        resources = SOURCE_BUILDERS[layer["type"]](layer["source"])
         assert resources, f"{path.name}: {layer['pipeline_name']} built no resources"
 
 
 # ---- API -> warehouse, for real (network) ----------------------------------
 
 
-def test_source_loads(tmp_path):
+def test_pipeline_loads(tmp_path):
     fixture = REPO / "tests" / "fixtures" / "holidays.yaml"
-    r = run_source(fixture, tmp_path)
+    r = run_pipeline_file(fixture, tmp_path)
     assert r.returncode == 0, r.stdout + r.stderr
     con = open_db(tmp_path)
 
@@ -223,7 +223,7 @@ def test_source_loads(tmp_path):
     con.close()  # release the file lock before the next subprocess writes to it
 
     # merge on (date, local_name): re-running must not duplicate rows
-    r2 = run_source(fixture, tmp_path)
+    r2 = run_pipeline_file(fixture, tmp_path)
     assert r2.returncode == 0, r2.stdout + r2.stderr
     con2 = open_db(tmp_path)
     rows2 = con2.execute("select count(*) from cal.holidays").fetchone()[0]

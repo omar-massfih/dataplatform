@@ -1,12 +1,12 @@
-"""Cron-based orchestrator for sources/*.yaml.
+"""Cron-based orchestrator for pipelines/*.yaml.
 
 Runs forever in a single process, firing each pipeline on its own `schedule`:
 
     python orchestrator.py
 
-Each layer of a source becomes its own job. Every pipeline must declare
-`schedule` and `enabled: true` — sources are opt-in. One pipeline failing
-doesn't stop the others.
+Each layer of a pipeline file becomes its own job. Every pipeline must
+declare `schedule` and `enabled: true` — they are opt-in. One pipeline
+failing doesn't stop the others.
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ from apscheduler.triggers.cron import CronTrigger
 import config
 from run import run_pipeline
 
-SOURCES_DIR = os.path.join(os.path.dirname(__file__), "sources")
+PIPELINES_DIR = os.path.join(os.path.dirname(__file__), "pipelines")
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger("orchestrator")
@@ -42,10 +42,10 @@ def _run_job(layer: config.Layer, path: str) -> None:
 def main() -> None:
     scheduler = BlockingScheduler()
 
-    for path in sorted(glob.glob(os.path.join(SOURCES_DIR, "*.yaml"))):
+    for path in sorted(glob.glob(os.path.join(PIPELINES_DIR, "*.yaml"))):
         for layer in config.load(path):
             name = layer["pipeline_name"]
-            # absent means off: sources are opt-in
+            # absent means off: pipelines are opt-in
             if not layer.get("enabled", False):
                 logger.info("skipping %s (%s): disabled", name, path)
                 continue
@@ -65,7 +65,7 @@ def main() -> None:
             logger.info("scheduled %s (%s): %s", name, path, schedule)
 
     if not scheduler.get_jobs():
-        raise config.ConfigError("no source configs found under sources/")
+        raise config.ConfigError("no pipeline configs found under pipelines/")
 
     logger.info("orchestrator starting, %d job(s)", len(scheduler.get_jobs()))
     scheduler.start()

@@ -1,4 +1,4 @@
-# the same API -> warehouse path sources/holidays.yaml uses, but against a
+# the same API -> warehouse path pipelines/holidays.yaml uses, but against a
 # 2 KB response and a single year
 bronze:
   pipeline_name: holidays

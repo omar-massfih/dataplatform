@@ -1,11 +1,11 @@
 """Runner for config-driven dlt pipelines.
 
-Each source is a YAML file under sources/ holding exactly one key, `bronze`:
-the API loaded straight into the warehouse. Pass one or more config paths
-explicitly:
+Each pipeline is a YAML file under pipelines/ holding exactly one key,
+`bronze`: the API loaded straight into the warehouse. Pass one or more config
+paths explicitly:
 
-    python run.py sources/weather.yaml
-    python run.py sources/weather.yaml sources/other.yaml
+    python run.py pipelines/weather.yaml
+    python run.py pipelines/weather.yaml pipelines/other.yaml
 
 Destination comes from DLT_DESTINATION, or the config's `destination` field;
 credentials come from DESTINATION__POSTGRES__CREDENTIALS.
@@ -25,7 +25,7 @@ import sys
 import dlt
 
 import config
-from builders import BUILDERS
+from builders import SOURCE_BUILDERS
 
 
 def run_pipeline(layer: config.Layer) -> None:
@@ -34,14 +34,14 @@ def run_pipeline(layer: config.Layer) -> None:
         destination=config.resolved_destination(layer),
         dataset_name=layer["dataset_name"],
     )
-    resources = BUILDERS[layer["type"]](layer["source"])
+    resources = SOURCE_BUILDERS[layer["type"]](layer["source"])
     load_info = pipeline.run(
         resources, loader_file_format=layer.get("loader_file_format")
     )
     print(f"[{layer['pipeline_name']}] {load_info}")
 
 
-def run_config(path: str) -> None:
+def run_pipeline_file(path: str) -> None:
     for layer in config.load(path):
         run_pipeline(layer)
 
@@ -50,10 +50,10 @@ def main(argv: list[str]) -> None:
     """The boundary: the only layer that decides the process should stop."""
     paths = argv[1:]
     if not paths:
-        sys.exit("usage: python run.py <source.yaml> [more.yaml ...]")
+        sys.exit("usage: python run.py <pipeline.yaml> [more.yaml ...]")
     for path in paths:
         try:
-            run_config(path)
+            run_pipeline_file(path)
         except (config.ConfigError, OSError) as err:
             # a config we can't read or can't understand — report it as a
             # message rather than a traceback. Anything else is a real bug
