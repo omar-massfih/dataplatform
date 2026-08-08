@@ -25,7 +25,7 @@ import sys
 import dlt
 
 import config
-from builders import SOURCE_BUILDERS
+from sources import SOURCE_TYPES
 
 
 def run_pipeline(layer: config.Layer) -> None:
@@ -34,7 +34,7 @@ def run_pipeline(layer: config.Layer) -> None:
         destination=config.resolved_destination(layer),
         dataset_name=layer["dataset_name"],
     )
-    resources = SOURCE_BUILDERS[layer["type"]](layer["source"])
+    resources = SOURCE_TYPES[layer["type"]].build(layer["source"])
     load_info = pipeline.run(
         resources, loader_file_format=layer.get("loader_file_format")
     )

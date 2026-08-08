@@ -25,8 +25,8 @@ import yaml
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
-from builders import SOURCE_BUILDERS  # noqa: E402
 from config import ConfigError, parse  # noqa: E402
+from sources import SOURCE_TYPES  # noqa: E402
 
 
 def run_pipeline_file(
@@ -58,7 +58,7 @@ def open_db(workdir: Path) -> duckdb.DuckDBPyConnection:
 
 
 def test_rest_api_builder_registered():
-    assert "rest_api" in SOURCE_BUILDERS
+    assert "rest_api" in SOURCE_TYPES
 
 
 def _pipeline(tmp_path, name: str, source_type: str | None = "rest_api"):
@@ -203,7 +203,7 @@ def test_shipped_pipeline_builds(path, monkeypatch):
     monkeypatch.setenv("CREDENTIALS__USERNAME", "test-client-id")
     monkeypatch.setenv("CREDENTIALS__PASSWORD", "")
     for layer in parse(yaml.safe_load(path.read_text())):
-        resources = SOURCE_BUILDERS[layer["type"]](layer["source"])
+        resources = SOURCE_TYPES[layer["type"]].build(layer["source"])
         assert resources, f"{path.name}: {layer['pipeline_name']} built no resources"
 
 

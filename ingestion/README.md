@@ -24,7 +24,7 @@ Run things with `uv run` (no manual venv activation needed), e.g.
 run.py          runs a validated pipeline — dispatches on `type`, hands it to dlt
 config.py       reads and validates a pipeline YAML (dlt's validate_dict); nothing runs unvalidated
 orchestrator.py runs forever, firing each pipeline on its YAML `schedule` (cron)
-builders/       one module per source type (rest_api); in SOURCE_BUILDERS
+sources/        what each `type` selects: its spec + builder, in SOURCE_TYPES
 pipelines/      one declarative YAML per pipeline (the actual definitions)
 Dockerfile      image used to run the orchestrator in-cluster
 pyproject.toml  this component's own deps — not shared with the rest of the repo
@@ -88,7 +88,7 @@ re-fetches three ~88 MB monthly files nightly, and `weather` re-fetches its
 whole fixed window. `write_disposition: merge` makes that idempotent rather
 than duplicative, but it is real bandwidth against someone else's API.
 
-Each pipeline config sets a `type` (selects a builder in `builders/` —
+Each pipeline config sets a `type` (selects an entry in `sources/` —
 currently only `rest_api`), `pipeline_name`, `destination`,
 `dataset_name`, `schedule`, and a `source` block. A few runner-specific
 extras:
@@ -132,14 +132,16 @@ dlt checks its own shapes properly, including field *values*, so
 That runs at parse time, so a typo anywhere in a pipeline file fails at
 startup rather than whenever the job happens to fire.
 
-- **`rest_api`** (`builders/`) takes a `resources:` list. Its `source` block
+- **`rest_api`** (`sources/`) takes a `resources:` list. Its `source` block
   is handed to dlt untouched, so everything in it — `client`,
   `resource_defaults`, `endpoint.path`, `params` — is dlt's own
   `rest_api_resources` config, named exactly as dlt names it, and the shaping
   hints (`table_name`, `write_disposition`, `primary_key`, `columns`,
   `max_table_nesting`) are dlt resource hints sitting on the same resource.
-  The builder is one line: `SOURCE_BUILDERS` maps the `type` to
-  `rest_api_resources` itself.
+  The builder is one line: `SOURCE_TYPES` maps the `type` to
+  `rest_api_resources` itself, paired with the spec that validates its
+  `source:` block. One entry carries both, so a type cannot be buildable but
+  unvalidatable — that split used to raise a bare `KeyError` out of `parse`.
 - **`loader_file_format`** overrides the destination's default staging
   format. No shipped pipeline sets it — Postgres's default is what you want. It
   earned its place when landing wrote Parquet to a bucket, and stays supported

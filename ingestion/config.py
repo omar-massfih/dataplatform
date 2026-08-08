@@ -29,9 +29,8 @@ import yaml
 from dlt.common.data_writers.writers import TLoaderFileFormat
 from dlt.common.exceptions import DictValidationException
 from dlt.common.validation import validate_dict
-from dlt.sources.rest_api.typing import RESTAPIConfig
 
-from builders import SOURCE_BUILDERS
+from sources import SOURCE_TYPES
 
 # one layer, so one pipeline: the API straight into the warehouse
 LAYERS = ("bronze",)
@@ -75,12 +74,6 @@ class PipelineFile(TypedDict):
     bronze: Layer
 
 
-# the `source:` block is dlt's own, so dlt's TypedDict is what checks it
-SOURCE_SPECS = {
-    "rest_api": RESTAPIConfig,
-}
-
-
 def _check(spec: Any, doc: Any, where: str) -> None:
     """Run dlt's validator and translate at the boundary: callers shouldn't
     have to know that this module happens to validate with dlt."""
@@ -101,11 +94,14 @@ def parse(doc: Any, path: str = "<config>") -> list[Layer]:
     layers = [doc[name] for name in LAYERS]
     for name, layer in zip(LAYERS, layers):
         # the registry is the source of truth for what `type` may be, so it's
-        # checked here rather than as a Literal that would drift from it
-        if layer["type"] not in SOURCE_BUILDERS:
+        # checked here rather than as a Literal that would drift from it.
+        # Looked up once: spec and builder come from the same entry, so they
+        # cannot disagree about which types exist.
+        source_type = SOURCE_TYPES.get(layer["type"])
+        if source_type is None:
             raise ConfigError(
                 f"{path}: {name}.type: unknown source type "
-                f"(have: {', '.join(SOURCE_BUILDERS)})"
+                f"(have: {', '.join(SOURCE_TYPES)})"
             )
         # destination can come from the environment, so it can't be a required key
         if not resolved_destination(layer):
@@ -114,7 +110,7 @@ def parse(doc: Any, path: str = "<config>") -> list[Layer]:
             )
         # checked here rather than at build time, so a typo fails at startup
         # instead of whenever the job fires
-        _check(SOURCE_SPECS[layer["type"]], layer["source"], f"{path}: {name}.source")
+        _check(source_type.spec, layer["source"], f"{path}: {name}.source")
 
     return layers
 
