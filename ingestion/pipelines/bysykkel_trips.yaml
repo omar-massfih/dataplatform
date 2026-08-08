@@ -3,20 +3,25 @@ bronze:
   type: rest_api
   destination: postgres
   dataset_name: oslo
-  schedule: "30 3 * * *"
+  # monthly, not daily. Each fetch is the whole ~88 MB month file, and a
+  # completed month never changes — re-pulling it nightly only ever produced
+  # rows we already had. `merge` used to hide that by making it idempotent;
+  # appending makes it visible, so the fetch itself is what got fixed.
+  schedule: "30 3 2 * *"
   enabled: true
   source:
     client:
       base_url: https://data.urbansharing.com/oslobysykkel.no/trips/v1/
       paginator: single_page
     resource_defaults:
-      # every month lands in one table
+      # one table, not one per month: the month is a partition of the source
+      # URL, not a difference in the records. Routing rows to a table doesn't
+      # reshape them, so this is still raw.
       table_name: trips
-      write_disposition: merge
-      # no trip id in the feed; started_at is millisecond-precision
-      primary_key: [started_at, start_station_id, end_station_id]
+      write_disposition: append
     # no index endpoint to discover months — add a line when one rolls over.
-    # Each fetch is the whole ~88 MB month file, re-downloaded every run.
+    # There is no trip id in the feed; the natural key is
+    # (started_at, start_station_id, end_station_id), which silver will need.
     resources:
       - name: m_2026_06
         endpoint: { path: "2026/06.json" }

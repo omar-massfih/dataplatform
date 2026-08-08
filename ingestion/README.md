@@ -76,8 +76,38 @@ flat form and no optional layer, so a reader never has to work out which shape
 a given file is.
 
 One file is one pipeline: the API loaded straight into Postgres, with the
-shaping hints (`table_name`, `write_disposition`, `primary_key`, `columns`,
-`max_table_nesting`) on the resource that fetches it.
+resource hints (`table_name`, `write_disposition`, `max_table_nesting`) on the
+resource that fetches it.
+
+**Bronze is raw, in the strict sense.** Every resource is
+`write_disposition: append`, and nothing casts, filters, renames, joins or
+deduplicates. A row in bronze is what the API returned, on the run it was
+returned. That is the whole contract, and it is what makes the data
+reproducible: any downstream mistake can be fixed by rebuilding from bronze
+instead of re-requesting from a source that rate-limits, charges, changes its
+schema, or no longer serves data that old.
+
+Two things follow that look like defects and aren't:
+
+- **Duplicates accumulate.** `weather` re-fetches its whole fixed window on
+  every run, so most rows repeat. Under `merge` that was silently idempotent;
+  appending records it honestly — those rows are evidence of what Frost
+  returned that day.
+- **Nothing is directly queryable as a current view.** `stations` holds one
+  row per station *per run*, not one row per station. Collapsing to "current"
+  needs `distinct on (station_id) ... order by _dlt_load_id desc`.
+
+Both are silver's problem, and silver does not exist yet. Deduplication keys
+are recorded in each pipeline's comments so the knowledge survives until it
+does — `(date, local_name)` for holidays, `(source_id, reference_time)` for
+weather, `(started_at, start_station_id, end_station_id)` for trips.
+
+dlt stamps `_dlt_load_id` on every row, joinable to `_dlt_loads` for the
+ingest timestamp, so the lineage bronze wants comes for free.
+
+`max_table_nesting: 0` stays, and it is not an exception to the rule: it keeps
+a nested array inline exactly as sent. Letting dlt shred it into child tables
+joined on ids it regenerates each run would be *more* processing, not less.
 
 **There was a landing layer, and there isn't now.** It wrote each API response
 to a Parquet bucket, and bronze read those files back with
@@ -95,10 +125,12 @@ come back — the layer key is still called `bronze` and `config.py` still
 returns a list of layers, so re-adding one is a config change rather than a
 rewrite.
 
-The consequence to know: **every run re-downloads everything.** `trips`
-re-fetches three ~88 MB monthly files nightly, and `weather` re-fetches its
-whole fixed window. `write_disposition: merge` makes that idempotent rather
-than duplicative, but it is real bandwidth against someone else's API.
+The consequence to know: **a run re-downloads whatever its window covers.**
+`weather` re-fetches its whole fixed window every day. `trips` re-fetches
+three ~88 MB monthly files, which is why it runs monthly rather than nightly:
+a completed month's file never changes, so pulling it every night only ever
+produced rows we already had. `merge` used to hide that by making the repeat
+idempotent — appending made it visible, and the fetch is what got fixed.
 
 Each pipeline config sets a `type` (selects an entry in `sources/` —
 currently only `rest_api`), `pipeline_name`, `destination`,
@@ -161,8 +193,8 @@ startup rather than whenever the job happens to fire.
 - **`max_table_nesting: 0`** on a resource with a nested field keeps that
   field inline instead of exploding it. Left alone, dlt normalizes a nested
   list into a *separate child table* joined on `_dlt_parent_id`/`_dlt_id`,
-  which for these sources means a table per nested field and a merge key made
-  of ids dlt generates rather than real data.
+  which for these sources means a table per nested field, keyed on ids dlt
+  regenerates each run rather than on anything the API sent.
 
   With it set, `holidays.types` arrives as one `JSON` column holding
   `["Public"]`, not a `public_holidays__types` child table. Queries unnest it
@@ -202,10 +234,10 @@ reading the docs:
 
 - GBFS sends `station_id` as a JSON **string** while the trip feed sends it
   as a **number**. The id spaces do match (268 of 269 station ids seen in one
-  month of trips are in the current GBFS snapshot), but without the
-  `columns: {station_id: {data_type: bigint}}` hint on
-  `bysykkel_stations.yaml` the join would be text-to-bigint and need a cast
-  on every query.
+  month of trips are in the current GBFS snapshot). Bronze keeps both as sent
+  — a `columns: {station_id: {data_type: bigint}}` hint would make bronze
+  disagree with the API — so the join is text-to-bigint and needs a cast
+  until silver reconciles them.
 - The missing one is the point of the other caveat: `stations` is a live
   snapshot, so historical trips can reference stations that have since been
   decommissioned. Join **left**, or you silently drop trips.
@@ -216,13 +248,16 @@ reading the docs:
 [Oslo Bysykkel's open data](https://oslobysykkel.no/apne-data/historisk). The
 monthly files are ~88 MB each.
 
-One resource per month, all writing `table_name: trips` so they merge into
-one table. `write_disposition: merge` on a composite key, not `append`: each
-fetch is the *whole* month file, so appending would stack a fresh copy every
-run. The whole ~264 MB is re-downloaded nightly — this is the cost of having
-no landing layer to replay from.
+One resource per month, all writing `table_name: trips` — the month is a
+partition of the source URL, not a difference in the records, and routing rows
+to a table doesn't reshape them.
 
-There's no trip id in the feed, so the merge key is composite:
+It runs **monthly**, not nightly. Each fetch is the whole ~88 MB month file
+and a completed month never changes, so a nightly run re-appended ~1M rows it
+already had — roughly 300M rows a year of pure repetition. `merge` had made
+that invisible by being idempotent.
+
+There's no trip id in the feed, so silver's natural key is composite:
 `[started_at, start_station_id, end_station_id]`. `started_at` is
 millisecond-precision, so two bikes leaving one station in the same
 millisecond for the same destination is the collision you'd need — it doesn't
@@ -240,9 +275,10 @@ month boundary. That's the one sharp edge in this repo.
 ### bysykkel_stations, weather, holidays — the dimensions
 
 - **`bysykkel_stations`** reads GBFS `station_information.json` — 268
-  stations with capacity and coordinates, merged on `station_id`. It's a live
-  snapshot, not history: a moved or renamed station is updated in place, not
-  versioned. `max_table_nesting: 0` keeps `station_area` (a MultiPolygon) as
+  stations with capacity and coordinates, appended daily. Each run records
+  the list as it stood that day, so a renamed or removed station stays in the
+  history a trip can join to — one row per station *per run*, not one per
+  station. `max_table_nesting: 0` keeps `station_area` (a MultiPolygon) as
   one JSON column instead of spawning child tables of raw coordinate pairs.
 - **`weather`** reads [met.no's Frost API](https://frost.met.no/) — real
   station observations from **SN18700 (Oslo–Blindern)**, ~4 km from the
@@ -282,8 +318,9 @@ Three query parameters do real work:
 - `referencetime=2026-06-01T00:00:00Z/2027-01-01T00:00:00Z` — Frost rejects
   relative windows (`now` and `P30D/now` both 400), so the range is a fixed
   start, where the trip data begins, and an end far enough ahead that it never
-  needs touching. The window extends itself as observations arrive; `merge` on
-  `[source_id, reference_time]` absorbs the re-fetched overlap.
+  needs touching. The window extends itself as observations arrive, and the
+  re-fetched overlap is appended rather than absorbed — silver dedupes it on
+  `[source_id, reference_time]`.
 
 #### Frost nests its readings
 

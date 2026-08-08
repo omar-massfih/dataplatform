@@ -12,7 +12,6 @@ bronze:
     resources:
       - name: no_2026
         table_name: holidays
-        write_disposition: merge
-        primary_key: [date, local_name]
+        write_disposition: append
         max_table_nesting: 0
         endpoint: { path: PublicHolidays/2026/NO }

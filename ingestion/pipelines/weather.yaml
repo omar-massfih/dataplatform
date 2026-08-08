@@ -15,11 +15,14 @@ bronze:
     resources:
       - name: oslo_hourly
         table_name: weather_observations
-        write_disposition: merge
-        # source_id too, in case a second station is added
-        primary_key: [source_id, reference_time]
-        # keeps the `observations` array inline. Without it dlt splits nesting
-        # into child tables joined on ids it regenerates on every run.
+        # bronze appends, so every run's response is recorded as-is. The fixed
+        # window below means each run returns the whole history again, which
+        # under `merge` was silently idempotent and now shows up as duplicate
+        # rows — correct for bronze: they record what Frost returned that day.
+        # The natural key is (source_id, reference_time); silver dedupes on it.
+        write_disposition: append
+        # keeps the `observations` array inline, as sent. Without it dlt splits
+        # nesting into child tables joined on ids it regenerates on every run.
         max_table_nesting: 0
         endpoint:
           path: observations/v0.jsonld

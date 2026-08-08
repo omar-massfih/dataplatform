@@ -222,12 +222,22 @@ def test_pipeline_loads(tmp_path):
     assert {"date", "local_name"} <= cols
     con.close()  # release the file lock before the next subprocess writes to it
 
-    # merge on (date, local_name): re-running must not duplicate rows
+    # bronze appends, so a second run records the same response again rather
+    # than collapsing into it. Duplicate rows are the point: they are what the
+    # API returned that run. Deduplication is silver's job, not bronze's.
     r2 = run_pipeline_file(fixture, tmp_path)
     assert r2.returncode == 0, r2.stdout + r2.stderr
     con2 = open_db(tmp_path)
     rows2 = con2.execute("select count(*) from cal.holidays").fetchone()[0]
-    distinct2 = con2.execute(
+    assert rows2 == rows * 2, "append should accumulate, not merge"
+
+    # ...and the two loads stay tellable apart, which is what makes the
+    # duplicates useful rather than just noise
+    loads = con2.execute(
+        "select count(distinct _dlt_load_id) from cal.holidays"
+    ).fetchone()[0]
+    assert loads == 2
+    distinct = con2.execute(
         "select count(*) from (select distinct date, local_name from cal.holidays)"
     ).fetchone()[0]
-    assert rows2 == distinct2
+    assert distinct == rows
