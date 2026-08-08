@@ -106,8 +106,8 @@ nothing downstream would notice. Rejecting also beats silently overriding —
 a config that says `merge` while the runner appends is worse than one that
 refuses to start.
 
-`RAW_LAYERS` names which layers this applies to rather than assuming all of
-them, because a silver layer would want exactly the hints it rejects.
+It applies to every layer, because every layer is raw. A silver layer would
+want exactly these hints, and adding one means making the check conditional.
 
 Both are silver's problem, and silver does not exist yet. Deduplication keys
 are recorded in each pipeline's comments so the knowledge survives until it

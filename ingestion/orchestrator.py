@@ -45,7 +45,6 @@ def main() -> None:
     for path in sorted(glob.glob(os.path.join(PIPELINES_DIR, "*.yaml"))):
         for layer in config.load(path):
             name = layer["pipeline_name"]
-            # absent means off: pipelines are opt-in
             if not layer.get("enabled", False):
                 logger.info("skipping %s (%s): disabled", name, path)
                 continue
@@ -72,9 +71,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    # startup is deliberately not forgiving: a malformed config here means some
-    # pipeline would silently never run. Better to fail the container loudly
-    # and crashloop than to come up scheduling three of four sources.
+    # crashloop rather than come up scheduling three of four pipelines
     try:
         main()
     except (config.ConfigError, OSError) as err:

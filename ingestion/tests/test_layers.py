@@ -54,9 +54,6 @@ def open_db(workdir: Path) -> duckdb.DuckDBPyConnection:
     return duckdb.connect(str(dbs[0]))
 
 
-# ---- dispatch layer (no network) -------------------------------------------
-
-
 def test_rest_api_builder_registered():
     assert "rest_api" in SOURCE_TYPES
 
@@ -190,9 +187,6 @@ def test_write_disposition_typo_rejected(tmp_path):
     assert "mrge" in (r.stdout + r.stderr)
 
 
-# ---- bronze is raw, and the config layer enforces it (no network) -----------
-
-
 def _bronze(source: dict) -> dict:
     return {
         "bronze": {
@@ -215,8 +209,7 @@ def _resource(**hints) -> dict:
         (_resource(write_disposition="merge"), "write_disposition"),
         (_resource(write_disposition="replace"), "write_disposition"),
         (_resource(primary_key=["id"]), "primary_key"),
-        # the same hints one level up, where resource_defaults applies them to
-        # every resource at once — the easier place to miss
+        # resource_defaults applies to every resource at once — easier to miss
         (
             {"resource_defaults": {"write_disposition": "merge"}, **_resource()},
             "write_disposition",
@@ -253,24 +246,17 @@ def test_every_shipped_pipeline_is_raw():
         parse(yaml.safe_load(path.read_text()), str(path))
 
 
-# ---- shipped pipeline configs actually build (no network) -------------------
-
-
 @pytest.mark.parametrize(
     "path", sorted((REPO / "pipelines").glob("*.yaml")), ids=lambda p: p.stem
 )
 def test_shipped_pipeline_builds(path, monkeypatch):
     """Catch a typo'd YAML key here rather than at 03:00 in cron."""
-    # a source with `auth:` resolves its credentials at *build* time, not just
-    # at run time — a dummy is enough to check config shape without a real one
+    # `auth:` resolves credentials at *build* time, so a dummy is needed
     monkeypatch.setenv("CREDENTIALS__USERNAME", "test-client-id")
     monkeypatch.setenv("CREDENTIALS__PASSWORD", "")
     for layer in parse(yaml.safe_load(path.read_text())):
         resources = SOURCE_TYPES[layer["type"]].build(layer["source"])
         assert resources, f"{path.name}: {layer['pipeline_name']} built no resources"
-
-
-# ---- API -> warehouse, for real (network) ----------------------------------
 
 
 def test_pipeline_loads(tmp_path):

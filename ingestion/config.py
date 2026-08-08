@@ -34,11 +34,6 @@ from sources import SOURCE_TYPES
 
 LAYERS = ("bronze",)
 
-# Layers that must stay a faithful copy of what the source returned. Named
-# rather than assumed to be all of them: `LAYERS` is a tuple on purpose, and a
-# silver layer would want exactly the hints this rejects.
-RAW_LAYERS = ("bronze",)
-
 
 class ConfigError(Exception):
     """A pipeline config that can't be run. Raised where the problem is found,
@@ -60,7 +55,6 @@ class Layer(_LayerRequired, total=False):
     """
 
     destination: str
-    # dlt's own literal, so `parqet` fails here rather than at load time
     loader_file_format: TLoaderFileFormat
     # orchestrator-only; run.py ignores both
     schedule: str
@@ -82,8 +76,7 @@ def _check(spec: Any, doc: Any, where: str) -> None:
     """Run dlt's validator and translate at the boundary: callers shouldn't
     have to know that this module happens to validate with dlt."""
     if not isinstance(doc, dict):
-        # validate_dict assumes a mapping and would raise AttributeError on
-        # anything else — a config problem, so report it as one
+        # validate_dict assumes a mapping; anything else is AttributeError
         raise ConfigError(f"{where}: expected a mapping, got {type(doc).__name__}")
     try:
         validate_dict(spec, doc, path=where)
@@ -94,18 +87,17 @@ def _check(spec: Any, doc: Any, where: str) -> None:
 def _check_raw(source: dict, where: str) -> None:
     """Reject hints that would stop a raw layer being raw.
 
-    Unlike a typo, `write_disposition: merge` here is not malformed — dlt
-    accepts it, the pipeline runs, the rows load. It just quietly stops being
-    bronze, and nothing else would catch that. Rejecting beats silently
-    overriding: a config that says `merge` while the runner appends is worse
-    than one that fails to start.
+    `write_disposition: merge` here is not malformed — dlt accepts it and the
+    rows load — so nothing else would catch it.
+
+    Applied to every layer, because every layer is raw. A silver layer would
+    want these hints, and adding one means making this conditional.
 
     Knows `rest_api`'s block shape. With a second source type this belongs on
     `SourceType`, beside `spec` and `build`.
     """
     for block in [source.get("resource_defaults"), *source.get("resources", [])]:
-        # resource_defaults is optional, and a `resources:` entry may be a
-        # bare string naming an endpoint
+        # resource_defaults may be absent, a `resources:` entry a bare string
         if not isinstance(block, dict):
             continue
         disposition = block.get("write_disposition")
@@ -129,8 +121,6 @@ def parse(doc: Any, path: str = "<config>") -> list[Layer]:
 
     layers = [doc[name] for name in LAYERS]
     for name, layer in zip(LAYERS, layers, strict=True):
-        # the registry is the source of truth for what `type` may be, so it's
-        # checked here rather than as a Literal that would drift from it
         source_type = SOURCE_TYPES.get(layer["type"])
         if source_type is None:
             raise ConfigError(
@@ -142,13 +132,9 @@ def parse(doc: Any, path: str = "<config>") -> list[Layer]:
             raise ConfigError(
                 f"{path}: {name}.destination: missing (or set DLT_DESTINATION)"
             )
-        # checked here rather than at build time, so a typo fails at startup
-        # instead of whenever the job fires
         _check(source_type.spec, layer["source"], f"{path}: {name}.source")
-        # shape first, then policy: _check_raw can index into a block only
-        # because dlt's spec has already established it is one
-        if name in RAW_LAYERS:
-            _check_raw(layer["source"], f"{path}: {name}.source")
+        # after _check, which is what establishes these are dicts
+        _check_raw(layer["source"], f"{path}: {name}.source")
 
     return layers
 

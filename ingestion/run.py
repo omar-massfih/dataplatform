@@ -55,9 +55,6 @@ def main(argv: list[str]) -> None:
         try:
             run_pipeline_file(path)
         except (config.ConfigError, OSError) as err:
-            # a config we can't read or can't understand — report it as a
-            # message rather than a traceback. Anything else is a real bug
-            # or a load failure, and is more useful with its traceback intact.
             sys.exit(str(err))
 
 
