@@ -12,7 +12,7 @@ below runs **from this directory**.
 ```sh
 cd ingestion
 uv sync                          # create .venv from uv.lock (runtime + dev groups)
-pre-commit install               # from the repo root; formats Python with ruff
+pre-commit install               # from the repo root; ruff lint + format, vulture
 ```
 
 Run things with `uv run` (no manual venv activation needed), e.g.
@@ -32,6 +32,18 @@ pyproject.toml  this component's own deps — not shared with the rest of the re
 
 CI lives at the repo root (`.github/workflows/`) and is path-filtered to
 `ingestion/**`, so a change to another component doesn't rebuild this image.
+
+Lint and tests are **separate CI jobs**, so a lint failure doesn't mask a test
+failure. The lint job runs `pre-commit run --all-files` — the same hooks at the
+same pinned revs as the local install, so CI can't disagree with what a commit
+already passed. Ruff's own defaults are only `E4`/`E7`/`E9`/`F`; the selection
+is set explicitly in `pyproject.toml`, where `I` covers import sorting (no
+separate isort) and `E` brings in `E402`, which is what makes the `# noqa: E402`
+in `tests/` a real suppression rather than an unused directive.
+
+Vulture runs at `--min-confidence=80`. At 60 it flags every `TypedDict` field
+in `config.py`: those are read through string keys (`layer["pipeline_name"]`),
+so it cannot see the use and never will.
 
 ## Quickstart
 

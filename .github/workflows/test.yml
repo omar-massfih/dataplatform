@@ -3,11 +3,31 @@ on:
   push:
     branches: [main]
     # monorepo: don't run the ingestion suite for a change to another component
-    paths: ["ingestion/**", ".github/workflows/test.yml"]
+    paths:
+      ["ingestion/**", ".github/workflows/test.yml", ".pre-commit-config.yaml"]
   pull_request:
-    paths: ["ingestion/**", ".github/workflows/test.yml"]
+    paths:
+      ["ingestion/**", ".github/workflows/test.yml", ".pre-commit-config.yaml"]
 
 jobs:
+  # separate job, not a step: a lint failure and a test failure are different
+  # problems, and running them in parallel means one doesn't hide the other
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.13"
+
+      - run: uv sync --frozen
+        working-directory: ingestion
+
+      # the same hooks as the local pre-commit, from the same pinned revs, so
+      # CI cannot disagree with what a commit already passed
+      - run: uv run --project ingestion pre-commit run --all-files --show-diff-on-failure
+
   test:
     runs-on: ubuntu-latest
     defaults:

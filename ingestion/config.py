@@ -92,7 +92,7 @@ def parse(doc: Any, path: str = "<config>") -> list[Layer]:
     _check(PipelineFile, doc, path)
 
     layers = [doc[name] for name in LAYERS]
-    for name, layer in zip(LAYERS, layers):
+    for name, layer in zip(LAYERS, layers, strict=True):
         # the registry is the source of truth for what `type` may be, so it's
         # checked here rather than as a Literal that would drift from it.
         # Looked up once: spec and builder come from the same entry, so they

@@ -1,10 +1,12 @@
 [project]
 name = "ingest"
 version = "0.1.0"
-description = "Config-driven dlt pipelines (bronze/silver), scheduled by an orchestrator."
+description = "Config-driven dlt pipelines, scheduled by an orchestrator."
 requires-python = ">=3.13"
 dependencies = [
-    # parquet: weather_landing writes Parquet, not the filesystem destination's jsonl default
+    # filesystem/parquet: no shipped pipeline uses them now that landing is gone,
+    # but `destination: filesystem` and `loader_file_format: parquet` are still
+    # valid config, so the extras stay until that stops being true
     "dlt[postgres,filesystem,parquet]>=1.0",
     "pyyaml>=6",
     "apscheduler>=3,<4",
@@ -16,7 +18,32 @@ dev = [
     "dlt[duckdb]>=1.0",
     "pytest>=8",
     "pre-commit>=4",
+    "ruff>=0.14",
+    "vulture>=2.14",
 ]
 
 [tool.uv]
 package = false
+
+[tool.ruff.lint]
+# defaults are E4/E7/E9/F only — too narrow to catch much. `I` replaces a
+# separate isort; `E` includes E402, which is what makes the `# noqa: E402`
+# in tests/ meaningful rather than an unused directive.
+select = [
+    "E",   # pycodestyle
+    "F",   # pyflakes
+    "I",   # import sorting (isort)
+    "UP",  # pyupgrade — this targets 3.13, so no reason to lag
+    "B",   # bugbear: mutable defaults, zip() without strict=, ...
+    "SIM", # simplify
+    "C4",  # comprehensions
+    "RUF", # ruff's own, incl. RUF100 unused-noqa
+]
+
+[tool.vulture]
+# 60% flags every TypedDict field in config.py: they are read through string
+# keys (layer["pipeline_name"]), so vulture cannot see the use and never will.
+# 80% keeps what it is actually good at — unreferenced functions and imports.
+min_confidence = 80
+paths = ["."]
+exclude = [".venv"]
