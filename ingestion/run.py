@@ -9,8 +9,9 @@ Each source is a YAML file under sources/ holding exactly two keys —
 Destination comes from DLT_DESTINATION, or the config's `destination` field;
 credentials come from DESTINATION__POSTGRES__CREDENTIALS.
 
-Configs are validated in config.py, once, before anything runs. Nothing here
-re-checks them, and nothing here catches ConfigError: this module can't
+Configs are validated in config.py, once, before anything runs — so a layer
+here is a plain dict whose keys are known to exist. Nothing here re-checks
+them, and nothing here catches ConfigError: this module can't
 produce a valid pipeline from a broken config, so that decision belongs to the
 caller — `main()` turns it into an exit code, `orchestrator.py` logs it and
 keeps its other jobs alive.
@@ -28,13 +29,15 @@ from builders import BUILDERS
 
 def run_pipeline(layer: config.Layer) -> None:
     pipeline = dlt.pipeline(
-        pipeline_name=layer.pipeline_name,
-        destination=layer.resolved_destination,
-        dataset_name=layer.dataset_name,
+        pipeline_name=layer["pipeline_name"],
+        destination=config.resolved_destination(layer),
+        dataset_name=layer["dataset_name"],
     )
-    resources = BUILDERS[layer.type](layer.source)
-    load_info = pipeline.run(resources, loader_file_format=layer.loader_file_format)
-    print(f"[{layer.pipeline_name}] {load_info}")
+    resources = BUILDERS[layer["type"]](layer["source"])
+    load_info = pipeline.run(
+        resources, loader_file_format=layer.get("loader_file_format")
+    )
+    print(f"[{layer['pipeline_name']}] {load_info}")
 
 
 def run_config(path: str) -> None:

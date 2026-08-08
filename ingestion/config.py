@@ -5,22 +5,28 @@ executes — so `run.py` and `orchestrator.py` read a validated object rather
 than guarding every access. Under the orchestrator that also means a typo
 fails at startup instead of whenever the job happens to fire.
 
-`extra="forbid"` on both models does a lot of the work: a source may declare
-exactly `landing` and `bronze`, and a layer only the fields below, so a
-misspelt `enabld:` is an error rather than a setting that silently does
-nothing.
+Everything is a `TypedDict` checked by dlt's own `validate_dict`, the same
+validator the `rest_api` `source:` block goes through — one validation system
+rather than two. It rejects unknown keys outright, so a source may declare
+exactly `landing` and `bronze`, and a layer only the fields below: a misspelt
+`enabld:` is an error rather than a setting that silently does nothing.
 """
 
 from __future__ import annotations
 
 import os
-from typing import Any
+from typing import Any, TypedDict
 
 import yaml
+from dlt.common.data_writers.writers import TLoaderFileFormat
 from dlt.common.exceptions import DictValidationException
+from dlt.common.schema.typing import (
+    TColumnNames,
+    TTableSchemaColumns,
+    TWriteDisposition,
+)
 from dlt.common.validation import validate_dict
 from dlt.sources.rest_api.typing import RESTAPIConfig
-from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
 
 from builders import BUILDERS
 
@@ -33,117 +39,110 @@ class ConfigError(Exception):
     handled by whichever caller can decide what to do about it."""
 
 
-class Layer(BaseModel):
-    """One pipeline: landing or bronze."""
-
-    model_config = ConfigDict(extra="forbid")
-
+class _LayerRequired(TypedDict):
     pipeline_name: str
     type: str
     dataset_name: str
     source: dict[str, Any]
-    destination: str | None = None
-    loader_file_format: str | None = None
+
+
+class Layer(_LayerRequired, total=False):
+    """One pipeline: landing or bronze.
+
+    Split in two because `TypedDict`'s `total` is per-class: the base holds
+    what a layer must declare, this holds what it may.
+    """
+
+    destination: str
+    # dlt's own literal, so `parqet` fails here rather than at load time
+    loader_file_format: TLoaderFileFormat
     # orchestrator-only; run.py ignores both
-    schedule: str | None = None
-    enabled: bool = False
-
-    @field_validator("type")
-    @classmethod
-    def _known_builder(cls, value: str) -> str:
-        if value not in BUILDERS:
-            raise ValueError(f"unknown source type (have: {', '.join(BUILDERS)})")
-        return value
-
-    @property
-    def resolved_destination(self) -> str | None:
-        """DLT_DESTINATION wins, so the test suite can substitute DuckDB."""
-        return os.getenv("DLT_DESTINATION") or self.destination
+    schedule: str
+    enabled: bool
 
 
-class FilesystemResource(BaseModel):
-    """`filesystem_source`'s own keys. Every name is dlt's — `file_glob` from
-    `filesystem()`, the rest from `apply_hints()` — but the block is assembled
-    by our builder, so there's no dlt TypedDict to check it against."""
-
-    model_config = ConfigDict(extra="forbid")
-
+class _FilesystemResourceRequired(TypedDict):
     name: str
     file_glob: str
-    table_name: str | None = None
-    write_disposition: str | None = None
-    primary_key: list[str] | None = None
-    columns: dict[str, Any] | None = None
-    max_table_nesting: int | None = None
 
 
-class FilesystemSource(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+class FilesystemResource(_FilesystemResourceRequired, total=False):
+    """`filesystem_source`'s own keys. Every name is dlt's — `file_glob` from
+    `filesystem()`, the rest from `apply_hints()` — but the block is assembled
+    by our builder, so dlt ships no TypedDict for the block as a whole.
 
+    The *fields* are dlt's own types even so, which is what makes this worth
+    more than `str`: `TWriteDisposition` rejects a typo'd `mrge`, and
+    `TTableSchemaColumns` validates inside `columns`, down to `data_type`.
+    """
+
+    table_name: str
+    write_disposition: TWriteDisposition
+    primary_key: TColumnNames
+    columns: TTableSchemaColumns
+    max_table_nesting: int
+
+
+class FilesystemSource(TypedDict):
     resources: list[FilesystemResource]
 
 
-def _validate_rest_api(source: dict, where: str) -> None:
-    # dlt's own validator, not pydantic: RESTAPIConfig is a TypedDict, and
-    # pydantic lets unknown keys through it — a typo'd `pathh` or `table_nam`
-    # validates clean. dlt checks its own shapes properly.
-    try:
-        validate_dict(RESTAPIConfig, source, path=where)
-    except DictValidationException as err:
-        raise ConfigError(str(err)) from err
+def resolved_destination(layer: Layer) -> str | None:
+    """DLT_DESTINATION wins, so the test suite can substitute DuckDB. A
+    function rather than a field: it reads the environment, which is not a
+    property of the parsed document."""
+    return os.getenv("DLT_DESTINATION") or layer.get("destination")
 
 
-def _validate_filesystem_source(source: dict, where: str) -> None:
-    try:
-        FilesystemSource.model_validate(source)
-    except ValidationError as err:
-        raise ConfigError(f"{where}: {_format(err)}") from err
-
-
-SOURCE_VALIDATORS = {
-    "rest_api": _validate_rest_api,
-    "filesystem_source": _validate_filesystem_source,
-}
-
-
-class Source(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class Source(TypedDict):
     landing: Layer
     bronze: Layer
 
 
-def _format(err: ValidationError) -> str:
-    def one(error: dict) -> str:
-        where = ".".join(str(part) for part in error["loc"]) or "<root>"
-        # pydantic prefixes messages raised by our own validators
-        return f"{where}: {error['msg'].removeprefix('Value error, ')}"
+# each `source:` block belongs to whoever owns its shape: dlt's own
+# `RESTAPIConfig`, or ours for the block our builder assembles
+SOURCE_SPECS = {
+    "rest_api": RESTAPIConfig,
+    "filesystem_source": FilesystemSource,
+}
 
-    return "; ".join(one(error) for error in err.errors())
+
+def _check(spec: Any, doc: Any, where: str) -> None:
+    """Run dlt's validator and translate at the boundary: callers shouldn't
+    have to know that this module happens to validate with dlt."""
+    if not isinstance(doc, dict):
+        # validate_dict assumes a mapping and would raise AttributeError on
+        # anything else — a config problem, so report it as one
+        raise ConfigError(f"{where}: expected a mapping, got {type(doc).__name__}")
+    try:
+        validate_dict(spec, doc, path=where)
+    except DictValidationException as err:
+        raise ConfigError(str(err)) from err
 
 
 def parse(doc: Any, path: str = "<config>") -> list[Layer]:
     """Validate a whole source doc, then return its layers in run order."""
-    try:
-        source = Source.model_validate(doc)
-    except ValidationError as err:
-        # translate at a real boundary: callers shouldn't have to know that
-        # this module happens to validate with pydantic
-        raise ConfigError(f"{path}: {_format(err)}") from err
+    _check(Source, doc, path)
 
-    for name in LAYERS:
-        layer = getattr(source, name)
-        # destination can come from the environment, so it can't be a field default
-        if not layer.resolved_destination:
+    layers = [doc[name] for name in LAYERS]
+    for name, layer in zip(LAYERS, layers):
+        # the registry is the source of truth for what `type` may be, so it's
+        # checked here rather than as a Literal that would drift from BUILDERS
+        if layer["type"] not in BUILDERS:
+            raise ConfigError(
+                f"{path}: {name}.type: unknown source type "
+                f"(have: {', '.join(BUILDERS)})"
+            )
+        # destination can come from the environment, so it can't be a required key
+        if not resolved_destination(layer):
             raise ConfigError(
                 f"{path}: {name}.destination: missing (or set DLT_DESTINATION)"
             )
-        # the `source:` block belongs to the builder, so it's checked by
-        # whatever owns its shape — here rather than at build time, so a typo
-        # fails at startup instead of whenever the job fires
-        SOURCE_VALIDATORS[layer.type](layer.source, f"{path}: {name}.source")
+        # checked here rather than at build time, so a typo fails at startup
+        # instead of whenever the job fires
+        _check(SOURCE_SPECS[layer["type"]], layer["source"], f"{path}: {name}.source")
 
-    return [getattr(source, name) for name in LAYERS]
+    return layers
 
 
 def load(path: str) -> list[Layer]:

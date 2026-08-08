@@ -45,24 +45,25 @@ def main() -> None:
 
     for path in sorted(glob.glob(os.path.join(SOURCES_DIR, "*.yaml"))):
         for layer in config.load(path):
-            if not layer.enabled:
-                logger.info("skipping %s (%s): disabled", layer.pipeline_name, path)
+            name = layer["pipeline_name"]
+            # absent means off: sources are opt-in
+            if not layer.get("enabled", False):
+                logger.info("skipping %s (%s): disabled", name, path)
                 continue
 
-            if not layer.schedule:
+            schedule = layer.get("schedule")
+            if not schedule:
                 raise config.ConfigError(
-                    f"{path}: {layer.pipeline_name}: missing required 'schedule' field"
+                    f"{path}: {name}: missing required 'schedule' field"
                 )
 
             scheduler.add_job(
                 _run_job,
-                trigger=CronTrigger.from_crontab(layer.schedule),
+                trigger=CronTrigger.from_crontab(schedule),
                 args=[layer, path],
-                id=layer.pipeline_name,
+                id=name,
             )
-            logger.info(
-                "scheduled %s (%s): %s", layer.pipeline_name, path, layer.schedule
-            )
+            logger.info("scheduled %s (%s): %s", name, path, schedule)
 
     if not scheduler.get_jobs():
         raise config.ConfigError("no source configs found under sources/")

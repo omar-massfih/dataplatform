@@ -104,7 +104,7 @@ def test_unknown_type_rejected(tmp_path):
 def test_missing_type_rejected(tmp_path):
     r = run_source(_layered(tmp_path, "no_type.yaml", None), tmp_path)
     assert r.returncode != 0
-    assert "landing.type: Field required" in (r.stdout + r.stderr)
+    assert "missing required fields `{'type'}`" in (r.stdout + r.stderr)
 
 
 def test_bad_bronze_rejected_before_landing_runs(tmp_path):
@@ -125,7 +125,7 @@ def test_extra_top_level_key_rejected(tmp_path):
     cfg.write_text(cfg.read_text() + "gold:\n  write_disposition: merge\n")
     r = run_source(cfg, tmp_path)
     assert r.returncode != 0
-    assert "gold: Extra inputs are not permitted" in (r.stdout + r.stderr)
+    assert "received unexpected fields `{'gold'}`" in (r.stdout + r.stderr)
 
 
 def test_missing_layer_rejected(tmp_path):
@@ -133,15 +133,15 @@ def test_missing_layer_rejected(tmp_path):
     cfg.write_text(cfg.read_text().split("bronze:")[0])
     r = run_source(cfg, tmp_path)
     assert r.returncode != 0
-    assert "bronze: Field required" in (r.stdout + r.stderr)
+    assert "missing required fields `{'bronze'}`" in (r.stdout + r.stderr)
 
 
 @pytest.mark.parametrize(
     "doc, expected",
     [
-        (None, "valid dictionary"),  # an empty file
-        (["a", "b"], "valid dictionary"),  # a sequence, not a mapping
-        ({"landing": None, "bronze": None}, "valid dictionary"),
+        (None, "expected a mapping"),  # an empty file
+        (["a", "b"], "expected a mapping"),  # a sequence, not a mapping
+        ({"landing": None, "bronze": None}, "invalid type `NoneType`"),
     ],
     ids=["empty", "sequence", "blank-layers"],
 )
@@ -167,7 +167,7 @@ def test_malformed_config_reports_without_traceback(tmp_path):
     r = run_source(cfg, tmp_path)
     assert r.returncode == 1
     assert "Traceback" not in (r.stdout + r.stderr)
-    assert "Input should be a valid dictionary" in (r.stdout + r.stderr)
+    assert "expected a mapping" in (r.stdout + r.stderr)
 
 
 def test_rest_api_source_typo_rejected(tmp_path):
@@ -207,7 +207,7 @@ def test_filesystem_source_typo_rejected(tmp_path):
     )
     r = run_source(cfg, tmp_path)
     assert r.returncode != 0
-    assert "file_glb: Extra inputs are not permitted" in (r.stdout + r.stderr)
+    assert "missing required fields `{'file_glob'}`" in (r.stdout + r.stderr)
 
 
 # ---- shipped source configs actually build (no network) ---------------------
@@ -223,8 +223,8 @@ def test_shipped_source_builds(path, monkeypatch):
     monkeypatch.setenv("CREDENTIALS__USERNAME", "test-client-id")
     monkeypatch.setenv("CREDENTIALS__PASSWORD", "")
     for layer in parse(yaml.safe_load(path.read_text())):
-        resources = BUILDERS[layer.type](layer.source)
-        assert resources, f"{path.name}: {layer.pipeline_name} built no resources"
+        resources = BUILDERS[layer["type"]](layer["source"])
+        assert resources, f"{path.name}: {layer['pipeline_name']} built no resources"
 
 
 # ---- landing + bronze: filesystem write, then read back (network) -----------
