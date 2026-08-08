@@ -4,8 +4,7 @@ Runs forever in a single process, firing each pipeline on its own `schedule`:
 
     python orchestrator.py
 
-Each layer of a source becomes its own job, not one job per file, since
-landing and bronze need different cadences. Every pipeline must declare
+Each layer of a source becomes its own job. Every pipeline must declare
 `schedule` and `enabled: true` — sources are opt-in. One pipeline failing
 doesn't stop the others.
 """

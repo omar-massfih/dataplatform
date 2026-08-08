@@ -8,8 +8,12 @@ fails at startup instead of whenever the job happens to fire.
 Everything is a `TypedDict` checked by dlt's own `validate_dict`, the same
 validator the `rest_api` `source:` block goes through — one validation system
 rather than two. It rejects unknown keys outright, so a source may declare
-exactly `landing` and `bronze`, and a layer only the fields below: a misspelt
-`enabld:` is an error rather than a setting that silently does nothing.
+exactly `bronze`, and a layer only the fields below: a misspelt `enabld:` is
+an error rather than a setting that silently does nothing.
+
+`LAYERS` is still a tuple, and `parse` still returns a list, because a source
+having exactly one layer is a current fact rather than a structural one — a
+landing layer writing to a bucket was here before and may be again.
 """
 
 from __future__ import annotations
@@ -20,18 +24,13 @@ from typing import Any, TypedDict
 import yaml
 from dlt.common.data_writers.writers import TLoaderFileFormat
 from dlt.common.exceptions import DictValidationException
-from dlt.common.schema.typing import (
-    TColumnNames,
-    TTableSchemaColumns,
-    TWriteDisposition,
-)
 from dlt.common.validation import validate_dict
 from dlt.sources.rest_api.typing import RESTAPIConfig
 
 from builders import BUILDERS
 
-# in run order: landing writes files, bronze reads them back
-LAYERS = ("landing", "bronze")
+# a source is one pipeline: the API straight into the warehouse
+LAYERS = ("bronze",)
 
 
 class ConfigError(Exception):
@@ -47,7 +46,7 @@ class _LayerRequired(TypedDict):
 
 
 class Layer(_LayerRequired, total=False):
-    """One pipeline: landing or bronze.
+    """One pipeline.
 
     Split in two because `TypedDict`'s `total` is per-class: the base holds
     what a layer must declare, this holds what it may.
@@ -61,32 +60,6 @@ class Layer(_LayerRequired, total=False):
     enabled: bool
 
 
-class _FilesystemResourceRequired(TypedDict):
-    name: str
-    file_glob: str
-
-
-class FilesystemResource(_FilesystemResourceRequired, total=False):
-    """`filesystem_source`'s own keys. Every name is dlt's — `file_glob` from
-    `filesystem()`, the rest from `apply_hints()` — but the block is assembled
-    by our builder, so dlt ships no TypedDict for the block as a whole.
-
-    The *fields* are dlt's own types even so, which is what makes this worth
-    more than `str`: `TWriteDisposition` rejects a typo'd `mrge`, and
-    `TTableSchemaColumns` validates inside `columns`, down to `data_type`.
-    """
-
-    table_name: str
-    write_disposition: TWriteDisposition
-    primary_key: TColumnNames
-    columns: TTableSchemaColumns
-    max_table_nesting: int
-
-
-class FilesystemSource(TypedDict):
-    resources: list[FilesystemResource]
-
-
 def resolved_destination(layer: Layer) -> str | None:
     """DLT_DESTINATION wins, so the test suite can substitute DuckDB. A
     function rather than a field: it reads the environment, which is not a
@@ -95,15 +68,12 @@ def resolved_destination(layer: Layer) -> str | None:
 
 
 class Source(TypedDict):
-    landing: Layer
     bronze: Layer
 
 
-# each `source:` block belongs to whoever owns its shape: dlt's own
-# `RESTAPIConfig`, or ours for the block our builder assembles
+# the `source:` block is dlt's own, so dlt's TypedDict is what checks it
 SOURCE_SPECS = {
     "rest_api": RESTAPIConfig,
-    "filesystem_source": FilesystemSource,
 }
 
 

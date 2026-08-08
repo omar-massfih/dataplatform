@@ -1,7 +1,8 @@
 """Runner for config-driven dlt pipelines.
 
-Each source is a YAML file under sources/ holding exactly two keys —
-`landing` and `bronze`. Pass one or more config paths explicitly:
+Each source is a YAML file under sources/ holding exactly one key, `bronze`:
+the API loaded straight into the warehouse. Pass one or more config paths
+explicitly:
 
     python run.py sources/weather.yaml
     python run.py sources/weather.yaml sources/other.yaml

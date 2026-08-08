@@ -1,17 +1,14 @@
-"""Verify the layers work end-to-end against DuckDB.
+"""Verify a source works end-to-end against DuckDB.
 
 - dispatch (run.py): picks a builder by `type`, rejects unknown/missing ones
-- bronze (dlt's rest_api_resources directly, builders/filesystem_source.py):
-  each resource loads into its own table, named after the resource, unless it
-  asks for a shared one via `table_name`
 - full stack: source YAML -> builder -> runner -> DuckDB, real schema + rows
 - every shipped sources/*.yaml parses and builds (no network)
-- structure: a source declares exactly landing/bronze, nothing else
+- structure: a source declares exactly `bronze`, nothing else
 
 DuckDB (not Postgres) keeps this hermetic — only the API call goes out. Each
 subprocess gets its own HOME so dlt's pipeline state / db file stay isolated.
-Fixtures deliberately hit small responses (a dozen holidays, a few dozen
-hours) rather than the ~88 MB monthly files the real trips fact table loads.
+The fixture deliberately hits a small response (a dozen holidays) rather than
+the ~88 MB monthly files the real trips fact table loads.
 """
 
 from __future__ import annotations
@@ -64,73 +61,54 @@ def test_rest_api_builder_registered():
     assert "rest_api" in BUILDERS
 
 
-def test_filesystem_source_builder_registered():
-    assert "filesystem_source" in BUILDERS
-
-
-def _layered(
-    tmp_path,
-    name: str,
-    landing_type: str | None = "rest_api",
-    bronze_type: str = "filesystem_source",
-):
-    """Smallest config the runner accepts: all three keys, nothing else."""
+def _source(tmp_path, name: str, source_type: str | None = "rest_api"):
+    """Smallest config the runner accepts: one layer, nothing else."""
     cfg = tmp_path / name
     cfg.write_text(
-        "landing:\n"
-        "  pipeline_name: x_landing\n"
-        + (f"  type: {landing_type}\n" if landing_type else "")
+        "bronze:\n"
+        "  pipeline_name: x\n"
+        + (f"  type: {source_type}\n" if source_type else "")
         + "  destination: duckdb\n"
         "  dataset_name: y\n"
         "  source:\n"
         "    client: {base_url: 'https://example.test'}\n"
         "    resources: [{name: r, endpoint: {path: p}}]\n"
-        "bronze:\n"
-        "  pipeline_name: x\n"
-        f"  type: {bronze_type}\n"
-        "  destination: duckdb\n"
-        "  dataset_name: y\n"
-        "  source: {resources: []}\n"
     )
     return cfg
 
 
 def test_unknown_type_rejected(tmp_path):
-    r = run_source(_layered(tmp_path, "bad.yaml", "nope"), tmp_path)
+    r = run_source(_source(tmp_path, "bad.yaml", "nope"), tmp_path)
     assert r.returncode != 0
     assert "unknown source type" in (r.stdout + r.stderr)
 
 
 def test_missing_type_rejected(tmp_path):
-    r = run_source(_layered(tmp_path, "no_type.yaml", None), tmp_path)
+    r = run_source(_source(tmp_path, "no_type.yaml", None), tmp_path)
     assert r.returncode != 0
     assert "missing required fields `{'type'}`" in (r.stdout + r.stderr)
 
 
-def test_bad_bronze_rejected_before_landing_runs(tmp_path):
-    """The whole file is validated before any of it executes.
-
-    Otherwise landing would load, then bronze would fail on a typo — and under
-    orchestrator.py the failure wouldn't surface until the job fired at 03:00.
-    """
-    cfg = _layered(tmp_path, "bad_bronze.yaml", bronze_type="nope")
+def test_config_validated_before_anything_runs(tmp_path):
+    """A bad config produces no pipeline at all, not a half-run one."""
+    cfg = _source(tmp_path, "bad_type.yaml", "nope")
     r = run_source(cfg, tmp_path)
     assert r.returncode != 0
     assert "bronze.type: unknown source type" in (r.stdout + r.stderr)
-    assert not list(tmp_path.rglob("*.duckdb")), "landing ran despite a bad bronze"
+    assert not list(tmp_path.rglob("*.duckdb")), "a pipeline ran despite a bad config"
 
 
 def test_extra_top_level_key_rejected(tmp_path):
-    cfg = _layered(tmp_path, "extra.yaml")
-    cfg.write_text(cfg.read_text() + "gold:\n  write_disposition: merge\n")
+    cfg = _source(tmp_path, "extra.yaml")
+    cfg.write_text(cfg.read_text() + "landing:\n  write_disposition: merge\n")
     r = run_source(cfg, tmp_path)
     assert r.returncode != 0
-    assert "received unexpected fields `{'gold'}`" in (r.stdout + r.stderr)
+    assert "received unexpected fields `{'landing'}`" in (r.stdout + r.stderr)
 
 
 def test_missing_layer_rejected(tmp_path):
-    cfg = _layered(tmp_path, "no_bronze.yaml")
-    cfg.write_text(cfg.read_text().split("bronze:")[0])
+    cfg = tmp_path / "no_bronze.yaml"
+    cfg.write_text("other:\n  pipeline_name: x\n")
     r = run_source(cfg, tmp_path)
     assert r.returncode != 0
     assert "missing required fields `{'bronze'}`" in (r.stdout + r.stderr)
@@ -141,9 +119,9 @@ def test_missing_layer_rejected(tmp_path):
     [
         (None, "expected a mapping"),  # an empty file
         (["a", "b"], "expected a mapping"),  # a sequence, not a mapping
-        ({"landing": None, "bronze": None}, "invalid type `NoneType`"),
+        ({"bronze": None}, "invalid type `NoneType`"),
     ],
-    ids=["empty", "sequence", "blank-layers"],
+    ids=["empty", "sequence", "blank-layer"],
 )
 def test_malformed_config_raises_config_error(doc, expected):
     """A config problem is raised where it's found, as a domain error.
@@ -171,12 +149,12 @@ def test_malformed_config_reports_without_traceback(tmp_path):
 
 
 def test_rest_api_source_typo_rejected(tmp_path):
-    """The `source:` block is dlt's, so dlt's validator checks it — pydantic
-    would let an unknown key through a TypedDict."""
+    """The `source:` block is dlt's, so dlt's validator checks it — a plain
+    TypedDict check would let an unknown key through."""
     cfg = tmp_path / "typo.yaml"
     cfg.write_text(
-        "landing:\n"
-        "  pipeline_name: x_landing\n"
+        "bronze:\n"
+        "  pipeline_name: x\n"
         "  type: rest_api\n"
         "  destination: duckdb\n"
         "  dataset_name: y\n"
@@ -185,29 +163,31 @@ def test_rest_api_source_typo_rejected(tmp_path):
         "    resources:\n"
         "      - name: r\n"
         "        endpoint: {pathh: p}\n"
+    )
+    r = run_source(cfg, tmp_path)
+    assert r.returncode != 0
+    assert "bronze.source" in (r.stdout + r.stderr)
+
+
+def test_write_disposition_typo_rejected(tmp_path):
+    """dlt's own field types catch a bad value, not just a bad key."""
+    cfg = tmp_path / "wd.yaml"
+    cfg.write_text(
         "bronze:\n"
         "  pipeline_name: x\n"
-        "  type: filesystem_source\n"
+        "  type: rest_api\n"
         "  destination: duckdb\n"
         "  dataset_name: y\n"
-        "  source: {resources: []}\n"
+        "  source:\n"
+        "    client: {base_url: 'https://example.test'}\n"
+        "    resources:\n"
+        "      - name: r\n"
+        "        write_disposition: mrge\n"
+        "        endpoint: {path: p}\n"
     )
     r = run_source(cfg, tmp_path)
     assert r.returncode != 0
-    assert "landing.source" in (r.stdout + r.stderr)
-
-
-def test_filesystem_source_typo_rejected(tmp_path):
-    cfg = _layered(tmp_path, "fstypo.yaml")
-    cfg.write_text(
-        cfg.read_text().replace(
-            "  source: {resources: []}\n",
-            "  source:\n    resources:\n      - {name: r, file_glb: 'x/*.parquet'}\n",
-        )
-    )
-    r = run_source(cfg, tmp_path)
-    assert r.returncode != 0
-    assert "missing required fields `{'file_glob'}`" in (r.stdout + r.stderr)
+    assert "mrge" in (r.stdout + r.stderr)
 
 
 # ---- shipped source configs actually build (no network) ---------------------
@@ -227,46 +207,27 @@ def test_shipped_source_builds(path, monkeypatch):
         assert resources, f"{path.name}: {layer['pipeline_name']} built no resources"
 
 
-# ---- landing + bronze: filesystem write, then read back (network) -----------
+# ---- API -> warehouse, for real (network) ----------------------------------
 
 
-def test_landing_and_bronze_load(tmp_path):
-    fixture = REPO / "tests" / "fixtures" / "holidays_landing_bronze.yaml"
-    bucket_url = f"file://{tmp_path / 'bucket'}"
-    r = run_source(
-        fixture,
-        tmp_path,
-        extra_env={
-            "DESTINATION__FILESYSTEM__BUCKET_URL": bucket_url,
-            "SOURCES__FILESYSTEM__BUCKET_URL": bucket_url,
-        },
-        dlt_destination=None,  # respect the fixture's own per-pipeline destinations
-    )
+def test_source_loads(tmp_path):
+    fixture = REPO / "tests" / "fixtures" / "holidays.yaml"
+    r = run_source(fixture, tmp_path)
     assert r.returncode == 0, r.stdout + r.stderr
     con = open_db(tmp_path)
 
-    # bronze = landed files read back and merged into a real table
-    bronze = con.execute("select count(*) from cal.holidays").fetchone()[0]
-    assert bronze > 0
+    rows = con.execute("select count(*) from cal.holidays").fetchone()[0]
+    assert rows > 0
     cols = {c[0] for c in con.execute("describe cal.holidays").fetchall()}
     assert {"date", "local_name"} <= cols
-
     con.close()  # release the file lock before the next subprocess writes to it
 
-    # merge on date: re-running landing+bronze must not duplicate rows
-    r2 = run_source(
-        fixture,
-        tmp_path,
-        extra_env={
-            "DESTINATION__FILESYSTEM__BUCKET_URL": bucket_url,
-            "SOURCES__FILESYSTEM__BUCKET_URL": bucket_url,
-        },
-        dlt_destination=None,
-    )
+    # merge on (date, local_name): re-running must not duplicate rows
+    r2 = run_source(fixture, tmp_path)
     assert r2.returncode == 0, r2.stdout + r2.stderr
     con2 = open_db(tmp_path)
-    bronze2 = con2.execute("select count(*) from cal.holidays").fetchone()[0]
+    rows2 = con2.execute("select count(*) from cal.holidays").fetchone()[0]
     distinct2 = con2.execute(
         "select count(*) from (select distinct date, local_name from cal.holidays)"
     ).fetchone()[0]
-    assert bronze2 == distinct2
+    assert rows2 == distinct2

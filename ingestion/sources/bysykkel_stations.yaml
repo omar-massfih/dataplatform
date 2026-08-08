@@ -1,9 +1,8 @@
-landing:
-  pipeline_name: bysykkel_stations_landing
+bronze:
+  pipeline_name: bysykkel_stations
   type: rest_api
-  destination: filesystem
+  destination: postgres
   dataset_name: oslo
-  loader_file_format: parquet
   schedule: "0 4 * * *"
   enabled: true
   source:
@@ -13,27 +12,14 @@ landing:
     resources:
       - name: stations
         table_name: stations
-        write_disposition: replace
-        # keeps station_area's geometry inline rather than split across files
-        max_table_nesting: 0
-        endpoint:
-          path: station_information.json
-          data_selector: data.stations
-
-bronze:
-  pipeline_name: bysykkel_stations
-  type: filesystem_source
-  destination: postgres
-  dataset_name: oslo
-  schedule: "30 4 * * *"
-  enabled: true
-  source:
-    resources:
-      - name: stations
-        file_glob: "oslo/stations/*.parquet"
-        table_name: stations
         write_disposition: merge
         primary_key: [station_id]
+        # keeps station_area's geometry inline rather than split into a
+        # child table joined on ids dlt regenerates every run
+        max_table_nesting: 0
         # GBFS sends station_id as a string, the trip feed as a number
         columns:
           station_id: { data_type: bigint }
+        endpoint:
+          path: station_information.json
+          data_selector: data.stations

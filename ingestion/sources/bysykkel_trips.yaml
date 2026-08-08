@@ -1,9 +1,8 @@
-landing:
-  pipeline_name: bysykkel_trips_landing
+bronze:
+  pipeline_name: bysykkel_trips
   type: rest_api
-  destination: filesystem
+  destination: postgres
   dataset_name: oslo
-  loader_file_format: parquet
   schedule: "30 3 * * *"
   enabled: true
   source:
@@ -11,11 +10,13 @@ landing:
       base_url: https://data.urbansharing.com/oslobysykkel.no/trips/v1/
       paginator: single_page
     resource_defaults:
-      # one bucket path for every month, so bronze needs only one glob
+      # every month lands in one table
       table_name: trips
-      # each fetch is the whole ~88 MB month file; append would stack copies
-      write_disposition: replace
-    # no index endpoint to discover months — add a line when one rolls over
+      write_disposition: merge
+      # no trip id in the feed; started_at is millisecond-precision
+      primary_key: [started_at, start_station_id, end_station_id]
+    # no index endpoint to discover months — add a line when one rolls over.
+    # Each fetch is the whole ~88 MB month file, re-downloaded every run.
     resources:
       - name: m_2026_06
         endpoint: { path: "2026/06.json" }
@@ -23,19 +24,3 @@ landing:
         endpoint: { path: "2026/07.json" }
       - name: m_2026_08
         endpoint: { path: "2026/08.json" }
-
-bronze:
-  pipeline_name: bysykkel_trips
-  type: filesystem_source
-  destination: postgres
-  dataset_name: oslo
-  schedule: "0 5 * * *"
-  enabled: true
-  source:
-    resources:
-      - name: trips
-        file_glob: "oslo/trips/*.parquet"
-        table_name: trips
-        write_disposition: merge
-        # no trip id in the feed; started_at is millisecond-precision
-        primary_key: [started_at, start_station_id, end_station_id]

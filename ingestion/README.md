@@ -1,8 +1,8 @@
 # ingestion
 
 The **extract & load** component of this platform: [dlt](https://dlthub.com)
-(data load tool) pipelines pulling from APIs and files into Postgres, producing
-the landing and bronze layers (see the [repo README](../README.md)).
+(data load tool) pipelines pulling from APIs into Postgres, producing the bronze layer
+(see the [repo README](../README.md)).
 
 Self-contained — its own `pyproject.toml`, lockfile and image. Every command
 below runs **from this directory**.
@@ -22,9 +22,9 @@ Run things with `uv run` (no manual venv activation needed), e.g.
 
 ```
 run.py          runs a validated pipeline — dispatches on `type`, hands it to dlt
-config.py       reads and validates a source YAML (pydantic); nothing runs unvalidated
+config.py       reads and validates a source YAML (dlt's validate_dict); nothing runs unvalidated
 orchestrator.py runs forever, firing each pipeline on its YAML `schedule` (cron)
-builders/       one module per source type (rest_api, filesystem_source); in BUILDERS
+builders/       one module per source type (rest_api); registered in BUILDERS
 sources/        one declarative YAML per source (the actual pipeline definitions)
 Dockerfile      image used to run the orchestrator in-cluster
 pyproject.toml  this component's own deps — not shared with the rest of the repo
@@ -58,42 +58,38 @@ uv run python run.py sources/holidays.yaml sources/bysykkel_stations.yaml   # se
 uv run python orchestrator.py                                   # every pipeline, on its schedule, forever
 ```
 
-Every source file declares **exactly two top-level keys** — `landing` and
-`bronze` — and `config.py` rejects a file with any other key, or with either
-missing. There is no flat single-pipeline form and no optional layer, so a
-reader never has to work out which shape a given file is.
+Every source file declares **exactly one top-level key**, `bronze`, and
+`config.py` rejects a file with any other key or with it missing. There is no
+flat form and no optional layer, so a reader never has to work out which shape
+a given file is.
 
-Both are full pipeline configs. They're separate pipelines because they can't
-share one `dlt.pipeline()` run: landing writes files to a bucket, bronze loads
-a database. **Landing keeps the data as close to raw as it arrived** — no type
-casts, no reshaping, no dropped fields. All of that belongs to bronze, so what
-lands is exactly what the API returned.
+A source is one pipeline: the API loaded straight into Postgres, with the
+shaping hints (`table_name`, `write_disposition`, `primary_key`, `columns`,
+`max_table_nesting`) on the resource that fetches it.
 
-**It is the last fetch, not an archive.** Every landing resource sets
-`write_disposition: replace`, which truncates the table directory on each run:
-the bucket holds one current snapshot, not a record of what a source said over
-time. That is enough to replay *bronze* — change a primary key, fix a type,
-re-read the files without going back to the source — but it will not tell you
-what a station looked like last week. Making it a real archive would mean
-`append`, a dated layout so files don't collide, and a retention sweep you
-write yourself: dlt has no retention for the filesystem destination, and
-`max_state_files` governs dlt's own state files, not loaded data.
+**There was a landing layer, and there isn't now.** It wrote each API response
+to a Parquet bucket, and bronze read those files back with
+`type: filesystem_source`. It bought one real thing: bronze could be reshaped
+— change a primary key, fix a type — by re-reading the bucket instead of
+re-downloading. For `bysykkel_trips` that is ~264 MB per run, so the saving
+was not theoretical.
 
-`run.py` runs landing then bronze, in that order; `orchestrator.py` schedules
-each as its own independent job, since the two need different cadences —
-bronze is scheduled after landing so the files exist.
+It cost two pipelines per source, an S3-compatible bucket in every
+environment, two credential namespaces for the same bucket, a second builder,
+and a `modification_date` incremental whose correctness depended on landing
+rewriting files with fresh mtimes. For a repo this size that was more moving
+parts than the replay was worth, so it's gone. `git log` has it if it should
+come back — the layer key is still called `bronze` and `config.py` still
+returns a list of layers, so re-adding one is a config change rather than a
+rewrite.
 
-**Not dlt's `staging=` parameter.** That looks like the same idea and isn't.
-Staging lets a warehouse bulk-`COPY` from object storage during a load: the
-files belong to one load package, `truncate_staging_dataset` can wipe them,
-and nothing re-reads them. A landing layer is kept and re-read — you can
-reshape bronze and replay from the bucket without re-downloading 88 MB of
-trips or re-hitting Frost. It also can't be used here regardless: Postgres is
-not a `SupportsStagingDestination`, so dlt raises
-`DestinationLoadingViaStagingNotSupported`.
+The consequence to know: **every run re-downloads everything.** `trips`
+re-fetches three ~88 MB monthly files nightly, and `weather` re-fetches its
+whole fixed window. `write_disposition: merge` makes that idempotent rather
+than duplicative, but it is real bandwidth against someone else's API.
 
 Each pipeline config sets a `type` (selects a builder in `builders/` —
-`rest_api` or `filesystem_source`), `pipeline_name`, `destination`,
+currently only `rest_api`), `pipeline_name`, `destination`,
 `dataset_name`, `schedule`, and a `source` block. A few runner-specific
 extras:
 
@@ -109,8 +105,8 @@ Errors follow one rule: **raise where the problem is found, handle only where
 there is a valid alternative.** `config.py` validates a whole file up front
 and raises `ConfigError`; nothing downstream re-checks, so `run.py` reads a
 `Layer` without guarding every access. Validating everything before anything
-runs also means a typo in `bronze` is caught before `landing` executes — and
-under `orchestrator.py`, at startup rather than whenever the job fires.
+runs also means a typo is caught before any pipeline executes — and under
+`orchestrator.py`, at startup rather than whenever the job fires.
 
 Two callers can decide something useful about a `ConfigError`: `main()` turns
 it into a message and exit 1 (no traceback — a typo is not a bug report), and
@@ -121,60 +117,45 @@ crashloops instead of coming up half-scheduled. `ConfigError` subclasses
 `Exception`, not `SystemExit`, precisely so the per-job `except Exception` can
 see it.
 
-Validation splits by who owns the key. The layer envelope is ours, so it's
-pydantic with `extra="forbid"` — that's what makes a misspelt `enabld:` an
-error rather than a setting that silently does nothing, and it's the reason
-for the dependency, since dlt doesn't pull pydantic in itself.
+Validation splits by who owns the key, but both halves run through the same
+validator. The layer envelope is ours, so it's a `TypedDict` checked by dlt's
+`validate_dict` — unknown keys are rejected outright, which is what makes a
+misspelt `enabld:` an error rather than a setting that silently does nothing.
 
-The `source:` block belongs to the builder, and for `rest_api` that means
-dlt's own `validate_dict(RESTAPIConfig, ...)` rather than pydantic. Pydantic
-*will* accept dlt's TypedDicts, but it lets unknown keys through them — a
-typo'd `pathh:` or `table_nam:` validates clean. dlt checks its own shapes
-properly. `filesystem_source`'s block has no dlt TypedDict (our builder
-assembles it), so that one is a pydantic model with `extra="forbid"`.
+The `source:` block is dlt's own, so dlt's `validate_dict(RESTAPIConfig, ...)`
+is what checks it. This is why the whole file is validated that way rather
+than with pydantic: pydantic *will* accept dlt's TypedDicts, but it lets
+unknown keys through them — a typo'd `pathh:` or `table_nam:` validates clean.
+dlt checks its own shapes properly, including field *values*, so
+`write_disposition: mrge` and `columns.<c>.data_type: bigintt` fail too.
 
-Both run at parse time, so a typo anywhere in a source fails at startup rather
-than whenever the job happens to fire.
+That runs at parse time, so a typo anywhere in a source fails at startup
+rather than whenever the job happens to fire.
 
-- **`rest_api`**/**`filesystem_source`** (`builders/`) both take a
-  `resources:` list. `rest_api`'s `source` block is handed to dlt untouched,
-  so everything in it — `client`, `resource_defaults`, `endpoint.path`,
-  `params` — is dlt's own `rest_api_resources` config, named exactly as dlt
-  names it.
-  `filesystem_source` (`builders/filesystem_source.py`) reads files back from
-  a bucket via dlt's [`filesystem` verified source](https://dlthub.com/docs/dlt-ecosystem/verified-sources/filesystem)
-  (`filesystem() | read_parquet()` — parquet only); each resource takes
-  `name`, `file_glob` and the shaping hints —
-  `table_name`/`write_disposition`/`primary_key`/`columns`/`max_table_nesting`.
-  Bronze carries the shaping hints because landing carries none. Reads from
-  `SOURCES__FILESYSTEM__*` env vars — a **different config namespace** than a
-  `destination: filesystem` pipeline's `DESTINATION__FILESYSTEM__*`, even
-  when both point at the same bucket. File listing is incremental on
-  `modification_date` — each run only sees files newer than the last run's
-  max, not a full re-scan of the bucket every time. dlt persists that cursor
-  to the destination (part of pipeline state, alongside `_dlt_loads`), so it
-  survives a pod restart correctly.
-- **`loader_file_format`** on a pipeline overrides the destination's default
-  (`filesystem`'s is jsonl). Every `landing` sets `parquet` — typed and
-  columnar, which needs the `dlt[parquet]` extra (pyarrow).
+- **`rest_api`** (`builders/`) takes a `resources:` list. Its `source` block
+  is handed to dlt untouched, so everything in it — `client`,
+  `resource_defaults`, `endpoint.path`, `params` — is dlt's own
+  `rest_api_resources` config, named exactly as dlt names it, and the shaping
+  hints (`table_name`, `write_disposition`, `primary_key`, `columns`,
+  `max_table_nesting`) are dlt resource hints sitting on the same resource.
+  The builder is one line: `BUILDERS` maps the `type` to
+  `rest_api_resources` itself.
+- **`loader_file_format`** overrides the destination's default staging
+  format. No shipped source sets it — Postgres's default is what you want. It
+  earned its place when landing wrote Parquet to a bucket, and stays supported
+  for a destination that needs it.
+- **`max_table_nesting: 0`** on a resource with a nested field keeps that
+  field inline instead of exploding it. Left alone, dlt normalizes a nested
+  list into a *separate child table* joined on `_dlt_parent_id`/`_dlt_id`,
+  which for these sources means a table per nested field and a merge key made
+  of ids dlt generates rather than real data.
 
-  Pair it with `max_table_nesting: 0` on any landing resource with a nested
-  field. Left alone, dlt splits nesting into *separate files* joined on
-  `_dlt_parent_id`/`_dlt_id`, and it **regenerates those ids on every landing
-  run**, so bronze can't read them back — it warns that you'll hit a NULL
-  violation on `_dlt_parent_id`. With nesting kept inline you get one file per
-  table and a merge key made of real data.
+  With it set, `holidays.types` arrives as one `JSON` column holding
+  `["Public"]`, not a `public_holidays__types` child table. Queries unnest it
+  — `jsonb_array_elements` in Postgres, `from_json` in DuckDB. The text is
+  what the API sent, so nothing is lost; it just isn't shredded for you.
 
-  The cost is that dlt **serializes a complex column to a JSON string when
-  writing parquet**. Not a parquet limitation — it has LIST and STRUCT types,
-  and dlt will use them, but only when the input is already Arrow (a
-  `rest_api` source yields Python dicts, and `data_type: json` alone doesn't
-  change it). So a nested field reaches bronze as JSON text rather than a
-  normalized child table, and queries unnest it — `jsonb_array_elements` in
-  Postgres, `from_json` in DuckDB. The text is byte-for-byte what the API
-  sent, so nothing is lost; it just isn't shredded for you.
-
-Neither builder injects constant/derived columns onto rows (no `add_fields`-
+The builder does not inject constant/derived columns onto rows (no `add_fields`-
 style mechanism). A resource lands in its own table by default, named after
 the resource, so there's usually nothing to stamp rows with to tell them
 apart after the fact. Resources may still share one table via `table_name`
@@ -219,15 +200,13 @@ reading the docs:
 
 `sources/bysykkel_trips.yaml` loads historical trips from
 [Oslo Bysykkel's open data](https://oslobysykkel.no/apne-data/historisk). The
-monthly files are ~88 MB each — exactly what a landing zone is for:
+monthly files are ~88 MB each.
 
-1. **`landing`** — API → `destination: filesystem`, one resource per month,
-   all writing `table_name: trips` so they share one bucket path
-   (`oslo/trips/*.parquet`). `write_disposition: replace`, not `append`:
-   each fetch is the *whole* month file, so appending would stack a fresh
-   copy of 88 MB into the bucket every run.
-2. **`bronze`** — `type: filesystem_source`, one resource globbing those
-   files back and merging into `oslo.trips`.
+One resource per month, all writing `table_name: trips` so they merge into
+one table. `write_disposition: merge` on a composite key, not `append`: each
+fetch is the *whole* month file, so appending would stack a fresh copy every
+run. The whole ~264 MB is re-downloaded nightly — this is the cost of having
+no landing layer to replay from.
 
 There's no trip id in the feed, so the merge key is composite:
 `[started_at, start_station_id, end_station_id]`. `started_at` is
@@ -324,23 +303,18 @@ dlt reads the Postgres connection string from the `DESTINATION__POSTGRES__CREDEN
 env var (a libpq DSN) — so nothing here is tied to a specific host, cluster, or
 deployment. Point it at any Postgres; see `.env.example`.
 
-`bysykkel_trips`'s landing/bronze pipelines need an S3-compatible bucket, configured the same
-env-var way — but note the **two separate namespaces** for the same bucket:
+Postgres is the only destination a shipped source writes to, so that one
+variable is all you need. `sources/weather.yaml` additionally reads met.no's
+Frost API, which authenticates with HTTP basic — client id as the username,
+empty password, from `CREDENTIALS__USERNAME` / `CREDENTIALS__PASSWORD`.
 
-- `DESTINATION__FILESYSTEM__BUCKET_URL` / `..._CREDENTIALS__AWS_ACCESS_KEY_ID` /
-  `..._AWS_SECRET_ACCESS_KEY` / `..._ENDPOINT_URL` — for `landing`
-  (writing, `destination: filesystem`).
-- `SOURCES__FILESYSTEM__BUCKET_URL` / `..._CREDENTIALS__AWS_ACCESS_KEY_ID` /
-  `..._AWS_SECRET_ACCESS_KEY` / `..._ENDPOINT_URL` — for `bronze`
-  (reading, `type: filesystem_source`).
-
-In production this points at [Garage](https://garagehq.deuxfleurs.fr/), a
-self-hosted S3-compatible store deployed alongside this in the `platform`
-repo — not MinIO (dropped: community concerns about its direction) and not
-Helm (this cluster's Flux setup has no confirmed `helm-controller`, and every
-other app here is raw YAML + Kustomize). Locally, any S3-compatible endpoint
-works, including a bare `file://` path — no bucket/server needed at all (see
-`tests/fixtures/holidays_landing_bronze.yaml`, which the test suite uses this way).
+No object storage is required any more. While there was a landing layer this
+also needed an S3-compatible bucket — [Garage](https://garagehq.deuxfleurs.fr/)
+in production, deployed alongside this in the `platform` repo — under two
+separate config namespaces for the same bucket
+(`DESTINATION__FILESYSTEM__*` for writing, `SOURCES__FILESYSTEM__*` for
+reading). Removing the layer removed all of it; `.env.example` keeps the
+commented-out block for whenever a bucket comes back.
 
 Where the pipeline runs is `orchestrator.py` (the Dockerfile's default command),
 a single long-running process that fires each source on its own `schedule`.

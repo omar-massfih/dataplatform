@@ -1,0 +1,18 @@
+# the same API -> warehouse path sources/holidays.yaml uses, but against a
+# 2 KB response and a single year
+bronze:
+  pipeline_name: holidays
+  type: rest_api
+  destination: duckdb
+  dataset_name: cal
+  source:
+    client:
+      base_url: https://date.nager.at/api/v3/
+      paginator: single_page
+    resources:
+      - name: no_2026
+        table_name: holidays
+        write_disposition: merge
+        primary_key: [date, local_name]
+        max_table_nesting: 0
+        endpoint: { path: PublicHolidays/2026/NO }
