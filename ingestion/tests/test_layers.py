@@ -18,6 +18,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import dagster as dg
 import duckdb
 import pytest
 import yaml
@@ -132,15 +133,15 @@ def test_malformed_config_raises_config_error(doc, expected):
     """A config problem is raised where it's found, as a domain error.
 
     Not `SystemExit`: deciding the process should stop belongs to the caller,
-    and `orchestrator.py` needs to catch this per-job without dying.
+    and Dagster needs to fail one run without taking the daemon down.
     """
     with pytest.raises(ConfigError, match=expected):
         parse(doc, "x.yaml")
 
 
 def test_config_error_is_catchable_as_exception():
-    # orchestrator.py's per-job `except Exception` has to see it — SystemExit
-    # inherits BaseException and would sail straight past, killing the scheduler
+    # a run-level `except Exception` has to see it — SystemExit inherits
+    # BaseException and would sail straight past, killing the daemon
     assert issubclass(ConfigError, Exception)
 
 
@@ -320,3 +321,36 @@ def test_pipeline_loads(tmp_path):
         "select count(*) from (select distinct date, local_name from cal.holidays)"
     ).fetchone()[0]
     assert rows2 == distinct2 == rows
+
+
+def test_dagster_silver_depends_on_bronze():
+    """The reason for Dagster: ordering is an edge, not a gap between crons.
+
+    Under the old scheduler silver fired 30 minutes after bronze whether or
+    not bronze succeeded, read a stale bucket, and reported success.
+    """
+    import definitions
+
+    defs = definitions.build_defs()
+    upstream = defs.get_repository_def().asset_graph.asset_dep_graph["upstream"]
+
+    for path in sorted((REPO / "pipelines").glob("*.yaml")):
+        source = path.stem
+        bronze = dg.AssetKey(["bronze", source])
+        silver = dg.AssetKey(["silver", source])
+        assert upstream[silver] == {bronze}, f"{source}: silver must depend on bronze"
+        assert upstream[bronze] == set(), f"{source}: bronze must be a root"
+
+
+def test_dagster_one_schedule_per_pipeline_file():
+    """Scheduled per file, not per layer — silver runs by dependency."""
+    import definitions
+
+    defs = definitions.build_defs()
+    repo = defs.get_repository_def()
+    schedules = {s.name: s for s in repo.schedule_defs}
+
+    for path in sorted((REPO / "pipelines").glob("*.yaml")):
+        bronze = parse(yaml.safe_load(path.read_text()), str(path))[0]
+        schedule = schedules[f"{path.stem}_schedule"]
+        assert schedule.cron_schedule == bronze["schedule"]

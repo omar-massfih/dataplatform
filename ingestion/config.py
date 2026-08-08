@@ -1,9 +1,9 @@
 """Pipeline configs: read a YAML file, validate it, hand back runnable layers.
 
 Everything a config could get wrong is caught here, once, before anything
-executes — so `run.py` and `orchestrator.py` read a validated object rather
-than guarding every access. Under the orchestrator that also means a typo
-fails at startup instead of whenever the job happens to fire.
+executes — so `run.py` and `definitions.py` read a validated object rather
+than guarding every access. Dagster loads the definitions at startup, so a
+typo fails there instead of whenever the schedule happens to fire.
 
 Everything is a `TypedDict` checked by dlt's own `validate_dict`, the same
 validator the `rest_api` `source:` block goes through — one validation system
@@ -61,7 +61,7 @@ class Layer(_LayerRequired, total=False):
 
     destination: str
     loader_file_format: TLoaderFileFormat
-    # orchestrator-only; run.py ignores both
+    # schedule/enabled drive the Dagster schedule; run.py ignores both
     schedule: str
     enabled: bool
 

@@ -14,8 +14,8 @@ Configs are validated in config.py, once, before anything runs — so a layer
 here is a plain dict whose keys are known to exist. Nothing here re-checks
 them, and nothing here catches ConfigError: this module can't
 produce a valid pipeline from a broken config, so that decision belongs to the
-caller — `main()` turns it into an exit code, `orchestrator.py` logs it and
-keeps its other jobs alive.
+caller — `main()` turns it into an exit code, and Dagster fails the run
+without taking the rest of the schedule down.
 """
 
 from __future__ import annotations

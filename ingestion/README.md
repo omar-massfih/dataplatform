@@ -23,10 +23,10 @@ Run things with `uv run` (no manual venv activation needed), e.g.
 ```
 run.py          runs a validated pipeline — dispatches on `type`, hands it to dlt
 config.py       reads and validates a pipeline YAML (dlt's validate_dict); nothing runs unvalidated
-orchestrator.py runs forever, firing each pipeline on its YAML `schedule` (cron)
+definitions.py  dagster assets/jobs/schedules, built from those YAMLs
 sources/        what each `type` selects: its spec + builder, in SOURCE_TYPES
 pipelines/      one declarative YAML per pipeline, plus a .md of its sharp edges
-Dockerfile      image used to run the orchestrator in-cluster
+Dockerfile      image used to run the dagster daemon in-cluster
 pyproject.toml  this component's own deps — not shared with the rest of the repo
 ```
 
@@ -67,7 +67,7 @@ a YAML edit, no new Python.
 ```sh
 uv run python run.py pipelines/holidays.yaml                          # one file, once
 uv run python run.py pipelines/holidays.yaml pipelines/bysykkel_stations.yaml   # several, once
-uv run python orchestrator.py                                   # every pipeline, on its schedule, forever
+uv run dagster dev                                              # dagster UI + daemon, everything on its schedule
 ```
 
 Every pipeline file declares **exactly two top-level keys** — `bronze` and
@@ -83,9 +83,23 @@ run: bronze writes Parquet files to a bucket, silver loads a database.
 - **`silver`** — `type: filesystem_source`, `destination: postgres`. Those
   files read back, deduplicated and typed into the tables you query.
 
-`run.py` runs bronze then silver, in that order. `orchestrator.py` schedules
-each as its own job, since they need different cadences — silver is scheduled
-after bronze so the files exist.
+`run.py` runs bronze then silver, in that order, for one-off runs.
+`definitions.py` turns each layer into a **Dagster asset** and declares silver
+as depending on bronze, so ordering is an edge in the graph rather than a gap
+between two cron times.
+
+That distinction is the reason for Dagster here. The previous scheduler gave
+each layer its own cron and separated them by 30 minutes; if bronze failed or
+overran, silver fired anyway, found nothing new in the bucket, loaded nothing
+and reported success. The failure was silent. Now a failed bronze means silver
+does not run at all — checked in
+`test_dagster_silver_depends_on_bronze`, and by breaking bronze on purpose and
+watching silver never execute.
+
+One job and one schedule per pipeline *file*, taken from the bronze layer's
+`schedule`. Silver needs none of its own. `enabled: false` still ships the
+schedule but leaves it stopped, so a pipeline is visible in the UI before it
+is live.
 
 **Bronze is raw, in the strict sense.** Every bronze resource is
 `write_disposition: append`, and nothing casts, filters, renames, joins or
