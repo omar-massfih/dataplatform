@@ -18,7 +18,6 @@ import subprocess
 import sys
 from pathlib import Path
 
-import dagster as dg
 import duckdb
 import pytest
 import yaml
@@ -336,10 +335,33 @@ def test_dagster_silver_depends_on_bronze():
 
     for path in sorted((REPO / "pipelines").glob("*.yaml")):
         source = path.stem
-        bronze = dg.AssetKey(["bronze", source])
-        silver = dg.AssetKey(["silver", source])
-        assert upstream[silver] == {bronze}, f"{source}: silver must depend on bronze"
-        assert upstream[bronze] == set(), f"{source}: bronze must be a root"
+        bronze = {k for k in upstream if k.path[:2] == ["bronze", source]}
+        silver = {k for k in upstream if k.path[:2] == ["silver", source]}
+        assert bronze and silver, f"{source}: expected both tiers"
+
+        for key in bronze:
+            assert upstream[key] == set(), f"{key} should be a root"
+        for key in silver:
+            # every bronze resource, since silver globs whatever bronze wrote
+            assert upstream[key] == bronze, f"{key} must depend on all of {bronze}"
+
+
+def test_dagster_assets_are_per_dlt_resource():
+    """dagster-dlt gives one asset per dlt resource, not one per layer."""
+    import definitions
+
+    defs = definitions.build_defs()
+    keys = {
+        "/".join(k.path)
+        for k in defs.get_repository_def().asset_graph.asset_dep_graph["upstream"]
+    }
+    # bysykkel_trips lists three months, so bronze is three assets
+    assert {
+        "bronze/bysykkel_trips/m_2026_06",
+        "bronze/bysykkel_trips/m_2026_07",
+        "bronze/bysykkel_trips/m_2026_08",
+    } <= keys
+    assert "silver/bysykkel_trips/trips" in keys
 
 
 def test_dagster_one_schedule_per_pipeline_file():
@@ -347,10 +369,8 @@ def test_dagster_one_schedule_per_pipeline_file():
     import definitions
 
     defs = definitions.build_defs()
-    repo = defs.get_repository_def()
-    schedules = {s.name: s for s in repo.schedule_defs}
+    schedules = {s.name: s for s in defs.get_repository_def().schedule_defs}
 
     for path in sorted((REPO / "pipelines").glob("*.yaml")):
         bronze = parse(yaml.safe_load(path.read_text()), str(path))[0]
-        schedule = schedules[f"{path.stem}_schedule"]
-        assert schedule.cron_schedule == bronze["schedule"]
+        assert schedules[f"{path.stem}_schedule"].cron_schedule == bronze["schedule"]

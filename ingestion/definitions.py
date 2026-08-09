@@ -1,55 +1,91 @@
 """Dagster definitions, built from pipelines/*.yaml.
 
-The YAML stays the source of truth. Each layer becomes an asset and silver
-declares bronze as a dependency, so ordering is an edge in the graph rather
-than a gap between two cron times — under the previous scheduler, a bronze
-that failed or overran still let silver fire, and silver would read a stale
-bucket and report success.
+The YAML stays the source of truth. Each dlt *resource* becomes an asset via
+`dagster_dlt.dlt_assets`, so Dagster executes dlt itself and surfaces its load
+metadata rather than treating a whole layer as one opaque call.
 
-One job per pipeline file, scheduled on the bronze layer's cron. Silver needs
-no schedule of its own: it runs when bronze finishes, or not at all.
+Ordering is an edge in the graph, not a gap between two cron times. Under the
+previous scheduler each layer had its own cron 30 minutes apart; a bronze that
+failed or overran still let silver fire, and silver would read a stale bucket,
+load nothing and report success.
 
-Assets call `run_pipeline` rather than dlt directly, so the runner stays the
-single execution path and `python run.py <file>` keeps working unchanged.
+Asset keys are `<tier>/<source>/<resource>`, e.g. `bronze/weather/oslo_hourly`.
+Every silver asset for a source depends on every bronze asset for it, because
+silver reads one glob covering whatever bronze wrote — `bysykkel_trips` bronze
+is three monthly resources feeding one silver table.
+
+One job and one schedule per pipeline *file*, on the bronze layer's cron;
+silver needs none of its own.
 """
 
-from __future__ import annotations
+# No `from __future__ import annotations` here, deliberately: it turns the
+# asset's `context` hint into a string that dagster resolves at runtime and
+# rejects. `dlt_assets` requires that parameter, so the hint has to stay real.
 
 import glob
 import os
 from pathlib import Path
 
 import dagster as dg
+import dlt
+from dagster_dlt import DagsterDltResource, DagsterDltTranslator, dlt_assets
+from dagster_dlt.translator import DltResourceTranslatorData
 
 import config
-from run import run_pipeline
+from sources import SOURCE_TYPES
 
 PIPELINES_DIR = os.path.join(os.path.dirname(__file__), "pipelines")
 
 
-def _asset_for(layer: config.Layer, tier: str, source: str, deps: list[dg.AssetKey]):
-    @dg.asset(
-        name=source,
-        key_prefix=tier,
-        deps=deps,
-        group_name=source,
-        description=f"{tier}: {layer['pipeline_name']} -> {layer.get('destination')}",
-        op_tags={"tier": tier},
-    )
-    # no `context` parameter: `from __future__ import annotations` makes its
-    # type hint a string that dagster cannot resolve, and it is unused anyway
-    def _run() -> dg.MaterializeResult:
-        # `layer` is this factory call's, so each asset keeps its own
-        run_pipeline(layer)
-        return dg.MaterializeResult(
-            metadata={
-                "pipeline": layer["pipeline_name"],
-                "destination": str(config.resolved_destination(layer)),
-                "type": layer["type"],
-            }
+class _LayerTranslator(DagsterDltTranslator):
+    """Names assets per layer and wires silver's dependency on bronze.
+
+    dagster-dlt's default key is `dlt_<source>_<resource>`, and its default
+    dependency walks a transformer back to its parent pipe — which for the
+    filesystem source points at `filesystem_<name>`, an asset nothing declares.
+    Both are replaced.
+    """
+
+    def __init__(self, tier: str, source: str, deps: list[dg.AssetKey]):
+        self._tier = tier
+        self._source = source
+        self._deps = deps
+
+    def get_asset_spec(self, data: DltResourceTranslatorData) -> dg.AssetSpec:
+        spec = super().get_asset_spec(data)
+        return spec.replace_attributes(
+            key=dg.AssetKey([self._tier, self._source, data.resource.name]),
+            deps=self._deps,
+            group_name=self._source,
+            description=f"{self._tier}: {self._source}/{data.resource.name}",
         )
 
-    return _run
+
+def _keys(layer: config.Layer, tier: str, source: str) -> list[dg.AssetKey]:
+    built = SOURCE_TYPES[layer["type"]].build(layer["source"])
+    return [dg.AssetKey([tier, source, name]) for name in built.resources]
+
+
+def _layer_assets(layer: config.Layer, tier: str, source: str, deps: list):
+    dlt_source = SOURCE_TYPES[layer["type"]].build(layer["source"])
+    pipeline = dlt.pipeline(
+        pipeline_name=layer["pipeline_name"],
+        destination=config.destination_for(layer),
+        dataset_name=layer["dataset_name"],
+    )
+
+    @dlt_assets(
+        dlt_source=dlt_source,
+        dlt_pipeline=pipeline,
+        name=f"{tier}_{source}",
+        dagster_dlt_translator=_LayerTranslator(tier, source, deps),
+    )
+    def _assets(context: dg.AssetExecutionContext, dlt: DagsterDltResource):
+        yield from dlt.run(
+            context=context, loader_file_format=layer.get("loader_file_format")
+        )
+
+    return _assets
 
 
 def build_defs(pipelines_dir: str = PIPELINES_DIR) -> dg.Definitions:
@@ -64,26 +100,26 @@ def build_defs(pipelines_dir: str = PIPELINES_DIR) -> dg.Definitions:
         keys: list[dg.AssetKey] = []
         previous: list[dg.AssetKey] = []
         for tier, layer in zip(config.LAYERS, layers, strict=True):
-            assets.append(_asset_for(layer, tier, source, previous))
-            key = dg.AssetKey([tier, source])
-            keys.append(key)
-            previous = [key]
+            assets.append(_layer_assets(layer, tier, source, previous))
+            tier_keys = _keys(layer, tier, source)
+            keys.extend(tier_keys)
+            previous = tier_keys
 
-        job = dg.define_asset_job(
-            name=f"{source}_job", selection=dg.AssetSelection.assets(*keys)
+        jobs.append(
+            dg.define_asset_job(
+                name=f"{source}_job", selection=dg.AssetSelection.assets(*keys)
+            )
         )
-        jobs.append(job)
 
-        # the file's cadence is the first layer's; the rest follow by dependency
         head = layers[0]
         if schedule := head.get("schedule"):
             schedules.append(
                 dg.ScheduleDefinition(
                     name=f"{source}_schedule",
-                    job=job,
+                    job=jobs[-1],
                     cron_schedule=schedule,
-                    # `enabled: false` ships the schedule but leaves it off, so
-                    # a pipeline is visible in the UI before it is live
+                    # `enabled: false` still ships the schedule but leaves it
+                    # off, so a pipeline is visible before it is live
                     default_status=(
                         dg.DefaultScheduleStatus.RUNNING
                         if head.get("enabled", False)
@@ -92,7 +128,12 @@ def build_defs(pipelines_dir: str = PIPELINES_DIR) -> dg.Definitions:
                 )
             )
 
-    return dg.Definitions(assets=assets, jobs=jobs, schedules=schedules)
+    return dg.Definitions(
+        assets=assets,
+        jobs=jobs,
+        schedules=schedules,
+        resources={"dlt": DagsterDltResource()},
+    )
 
 
 defs = build_defs()

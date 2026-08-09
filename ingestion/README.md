@@ -24,7 +24,7 @@ Run things with `uv run` (no manual venv activation needed), e.g.
 run.py          runs a validated pipeline — dispatches on `type`, hands it to dlt
 config.py       reads and validates a pipeline YAML (dlt's validate_dict); nothing runs unvalidated
 definitions.py  dagster assets/jobs/schedules, built from those YAMLs
-sources/        what each `type` selects: its spec + builder, in SOURCE_TYPES
+sources/        a module per `type` (rest_api, filesystem); paired in SOURCE_TYPES
 pipelines/      one declarative YAML per pipeline, plus a .md of its sharp edges
 Dockerfile      image used to run the dagster daemon in-cluster
 pyproject.toml  this component's own deps — not shared with the rest of the repo
@@ -84,9 +84,20 @@ run: bronze writes Parquet files to a bucket, silver loads a database.
   files read back, deduplicated and typed into the tables you query.
 
 `run.py` runs bronze then silver, in that order, for one-off runs.
-`definitions.py` turns each layer into a **Dagster asset** and declares silver
-as depending on bronze, so ordering is an edge in the graph rather than a gap
-between two cron times.
+`definitions.py` turns each dlt **resource** into a Dagster asset via
+`dagster_dlt.dlt_assets`, and declares silver as depending on bronze, so
+ordering is an edge in the graph rather than a gap between two cron times.
+
+Keys are `<tier>/<source>/<resource>`, so `bysykkel_trips` bronze is three
+assets — one per month listed — feeding one `silver/bysykkel_trips/trips`.
+Dagster executes dlt itself rather than calling an opaque runner, which is
+what surfaces dlt's own load metadata (table name, column schema, dataset) on
+each materialisation.
+
+One cost worth knowing: `dagster-dlt` builds every `DltSource` at *definition*
+time, and `rest_api_source` resolves `auth: http_basic` eagerly. So merely
+loading the definitions needs `weather`'s Frost credential — the UI cannot
+draw the graph without it, even though it never runs anything.
 
 That distinction is the reason for Dagster here. The previous scheduler gave
 each layer its own cron and separated them by 30 minutes; if bronze failed or

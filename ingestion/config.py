@@ -25,6 +25,7 @@ from __future__ import annotations
 import os
 from typing import Any, TypedDict
 
+import dlt
 import yaml
 from dlt.common.data_writers.writers import TLoaderFileFormat
 from dlt.common.exceptions import DictValidationException
@@ -64,6 +65,28 @@ class Layer(_LayerRequired, total=False):
     # schedule/enabled drive the Dagster schedule; run.py ignores both
     schedule: str
     enabled: bool
+
+
+# Bronze appends, so the bucket accumulates a file per run; dating them lets a
+# retention sweep drop whole days. Every silver `file_glob` is written to match
+# this — split them and they drift, and the failure is silver matching nothing.
+#
+# `{table_name}` must lead: dlt allows only `{schema_name}` before it.
+BRONZE_LAYOUT = "{table_name}/{YYYY}-{MM}-{DD}/{load_id}.{file_id}.{ext}"
+
+
+def destination_for(layer: Layer):
+    """The dlt destination to run this layer against.
+
+    Here rather than in a caller because both `run.py` and `definitions.py`
+    build pipelines, and a layout set in one but not the other would put
+    bronze files where silver's glob cannot see them.
+    """
+    name = resolved_destination(layer)
+    if name == "filesystem":
+        # bucket_url and credentials still resolve from the environment
+        return dlt.destinations.filesystem(layout=BRONZE_LAYOUT)
+    return name
 
 
 def resolved_destination(layer: Layer) -> str | None:

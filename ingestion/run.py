@@ -27,27 +27,11 @@ import dlt
 import config
 from sources import SOURCE_TYPES
 
-# Bronze appends, so the bucket accumulates a file per run; dating them lets a
-# retention sweep drop whole days. In code rather than the environment because
-# every silver `file_glob` is written to match it — split across the two and
-# they drift silently, and the failure is silver matching nothing.
-#
-# `{table_name}` must lead: dlt allows only `{schema_name}` before it.
-BRONZE_LAYOUT = "{table_name}/{YYYY}-{MM}-{DD}/{load_id}.{file_id}.{ext}"
-
-
-def _destination(layer: config.Layer):
-    name = config.resolved_destination(layer)
-    if name == "filesystem":
-        # bucket_url and credentials still resolve from the environment
-        return dlt.destinations.filesystem(layout=BRONZE_LAYOUT)
-    return name
-
 
 def run_pipeline(layer: config.Layer) -> None:
     pipeline = dlt.pipeline(
         pipeline_name=layer["pipeline_name"],
-        destination=_destination(layer),
+        destination=config.destination_for(layer),
         dataset_name=layer["dataset_name"],
     )
     resources = SOURCE_TYPES[layer["type"]].build(layer["source"])

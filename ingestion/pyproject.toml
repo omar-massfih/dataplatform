@@ -12,6 +12,7 @@ dependencies = [
     "dagster>=1.13",
     "dagster-webserver>=1.13",
     "dagster-postgres>=0.29",
+    "dagster-dlt>=0.29",
 ]
 
 [dependency-groups]
