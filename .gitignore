@@ -1,6 +1,7 @@
 # Python
 __pycache__/
 *.py[cod]
+*.egg-info/
 .venv/
 venv/
 
@@ -11,6 +12,12 @@ venv/
 # pattern with an interior slash would otherwise anchor to the repo root
 **/.dlt/secrets.toml
 **/.dlt/pipelines/
+
+# dbt — build artefacts and the anonymous-usage id, all regenerated
+**/target/
+**/dbt_packages/
+**/logs/
+**/.user.yml
 
 # OS / editor
 .DS_Store

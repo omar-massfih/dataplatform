@@ -1,0 +1,37 @@
+version: 2
+
+sources:
+  # The seam between the two components: dlt writes these, dbt only ever reads
+  # them. Named `bronze` for the tier; `schema: oslo` because that is where
+  # ingestion's `dataset_name` still puts it. Those should converge — see the
+  # README.
+  - name: bronze
+    schema: oslo
+    description: >
+      Landing relocated into Postgres by dlt, deduplicated on a natural key.
+      Source-shaped: no joins, no conformance, no business rules.
+    # dlt stamps every row with the load's unix timestamp, as text
+    loaded_at_field: "to_timestamp(_dlt_load_id::double precision)"
+
+    tables:
+      - name: trips
+        description: One bike trip. Immutable events, merged on a composite key.
+        freshness:
+          warn_after: { count: 2, period: day }
+
+      - name: stations
+        description: >
+          One station per version — this resource is scd2, so a renamed or
+          moved station keeps its previous rows. Current is
+          `_dlt_valid_to is null`.
+        freshness:
+          warn_after: { count: 2, period: day }
+
+      - name: weather_observations
+        description: One hour, one Frost station.
+        freshness:
+          warn_after: { count: 2, period: day }
+
+      # loaded once a year, so a freshness threshold would only ever cry wolf
+      - name: public_holidays
+        description: One Norwegian public holiday, per date and name.

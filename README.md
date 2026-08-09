@@ -16,8 +16,8 @@ going back to the source.
 |---|---|---|---|
 | **landing** | bytes exactly as the source sent them, as Parquet in object storage | nothing | ✅ `ingestion/` |
 | **bronze** | landing relocated into Postgres, deduplicated on a natural key | ingestion only | ✅ `ingestion/` |
-| **silver** | cleaned, typed, conformed entities | data-quality rules | not started |
-| **gold** | aggregates and metrics | the questions being asked | not started |
+| **silver** | cleaned, typed, conformed entities | data-quality rules | 🚧 `transformation/` |
+| **gold** | aggregates and metrics | the questions being asked | 🚧 `transformation/` |
 
 Four tiers rather than the canonical three, for one specific reason.
 **Landing** is Parquet in object storage; every tier above it is SQL in
@@ -58,8 +58,9 @@ landing layer that sets `write_disposition` to anything but `append` or sets
 **Silver** is where interpretation starts: reconcile `station_id` arriving as
 a string from GBFS and a number from the trip feed, drop trips that never
 finished, declare the grain. **Gold** is the tier the questions below actually
-want — ridership by hour against weather and holidays. Both are dbt's, and
-neither exists yet.
+want — ridership by hour against weather and holidays. Both are dbt's, in
+`transformation/`, which so far has staging views over bronze and no models in
+either tier.
 
 ## Components
 
@@ -69,12 +70,22 @@ can't drag the others with it.
 
 ```
 ingestion/      extract & load — dlt pipelines, API -> Garage -> Postgres
+transformation/ transform — dbt models, bronze -> silver -> gold, in Postgres
 .github/        CI, path-filtered per component
 ```
 
 | Component | Status | What it owns |
 |---|---|---|
 | [`ingestion/`](ingestion/) | working | landing, bronze |
+| [`transformation/`](transformation/) | scaffolded | silver, gold |
+
+They are separate components because of what each tool can express, not
+tidiness. dlt moves one source into one table and has no join; silver's
+defining job — reconciling `station_id` across two feeds — *is* a join. dbt
+is SQL in the warehouse, which is that shape exactly.
+
+`transformation/` currently has a parsing dbt project with staging views over
+bronze, and no Dockerfile, CI job or orchestration yet.
 
 ## The data
 
