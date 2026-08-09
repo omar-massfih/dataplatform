@@ -6,7 +6,8 @@ them, and no TypedDict for the config block, so both are assembled here.
 
 from __future__ import annotations
 
-from typing import TypedDict
+import os
+from typing import Literal, TypedDict
 
 import dlt
 from dlt.common.schema.typing import (
@@ -24,7 +25,15 @@ from dlt.sources.filesystem import (
 
 # `csv` is dlt's duckdb reader, not its pandas one — read_csv needs pandas.
 # There is no reader for JSON *arrays*, only jsonl.
-READERS = {"parquet": read_parquet, "csv": read_csv_duckdb, "jsonl": read_jsonl}
+TReader = Literal["parquet", "csv", "jsonl"]
+
+# spelt as a Literal above so `validate_dict` rejects a typo'd `cvs` in the
+# config rather than letting it reach the lookup below as a KeyError
+READERS: dict[TReader, object] = {
+    "parquet": read_parquet,
+    "csv": read_csv_duckdb,
+    "jsonl": read_jsonl,
+}
 
 
 class _ResourceRequired(TypedDict):
@@ -52,7 +61,7 @@ class Resource(_ResourceRequired, total=False):
     # exists only because dlt demands real credentials for gs:// and s3://
     # even when the bucket is public
     anonymous: bool
-    reader: str
+    reader: TReader
 
 
 class Spec(TypedDict):
@@ -82,7 +91,17 @@ def _resource(res: dict):
     if bucket := res.get("bucket_url"):
         listing["bucket_url"] = bucket
     if res.get("anonymous"):
-        listing["credentials"] = _anonymous_fs(res["bucket_url"])
+        # `bucket_url` is optional everywhere else — dlt falls back to the env
+        # var — but the scheme is what picks the fsspec backend, so it has to
+        # resolve to something here
+        anon_bucket = bucket or os.getenv("SOURCES__FILESYSTEM__BUCKET_URL")
+        if not anon_bucket:
+            raise ValueError(
+                f"{res['name']}: anonymous needs a bucket_url (or "
+                "SOURCES__FILESYSTEM__BUCKET_URL) — the scheme decides which "
+                "credential-free filesystem to build"
+            )
+        listing["credentials"] = _anonymous_fs(anon_bucket)
 
     reader = READERS[res.get("reader", "parquet")]
     resource = (

@@ -179,6 +179,36 @@ def test_rest_api_source_typo_rejected(tmp_path):
     assert "bronze.source" in (r.stdout + r.stderr)
 
 
+@pytest.mark.parametrize("key, value", [("schedule", "0 5 * * *"), ("enabled", True)])
+def test_schedule_on_silver_rejected(tmp_path, key, value):
+    """Only bronze is scheduled — silver runs as its asset dependency. A
+    `schedule:` on silver would look like it moved something and move nothing.
+    """
+    doc = yaml.safe_load(_pipeline(tmp_path, "sched.yaml").read_text())
+    doc["silver"][key] = value
+    with pytest.raises(ConfigError, match=f"silver.{key}"):
+        parse(doc, "sched.yaml")
+
+
+def test_reader_typo_rejected(tmp_path):
+    """`reader` is a Literal, so the validator catches `cvs` here rather than
+    letting it reach the READERS lookup as a KeyError."""
+    doc = yaml.safe_load(_pipeline(tmp_path, "reader.yaml").read_text())
+    doc["silver"]["source"]["resources"][0]["reader"] = "cvs"
+    with pytest.raises(ConfigError, match="reader=cvs"):
+        parse(doc, "reader.yaml")
+
+
+def test_anonymous_without_bucket_url_reports_clearly(monkeypatch):
+    """`bucket_url` is optional in general, but anonymous access needs one: the
+    scheme picks the fsspec backend."""
+    monkeypatch.delenv("SOURCES__FILESYSTEM__BUCKET_URL", raising=False)
+    with pytest.raises(ValueError, match="anonymous needs a bucket_url"):
+        SOURCE_TYPES["filesystem_source"].build(
+            {"resources": [{"name": "r", "file_glob": "g/*.csv", "anonymous": True}]}
+        )
+
+
 def test_write_disposition_typo_rejected(tmp_path):
     """dlt's own field types catch a bad value, not just a bad key."""
     cfg = tmp_path / "wd.yaml"

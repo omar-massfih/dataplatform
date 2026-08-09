@@ -59,10 +59,11 @@ New to dlt? `dlt init <source> postgres` scaffolds a verified source to explore.
 
 ## Pipelines
 
-Pipelines are **declarative**: each is a YAML file under `pipelines/` describing a
-[dlt `rest_api` source](https://dlthub.com/docs/dlt-ecosystem/verified-sources/rest_api/basic),
-run by one generic runner — `run.py`. Adding a pipeline (or another location) is
-a YAML edit, no new Python.
+Pipelines are **declarative**: each is a YAML file under `pipelines/` describing
+two dlt sources — a
+[`rest_api`](https://dlthub.com/docs/dlt-ecosystem/verified-sources/rest_api/basic)
+or filesystem one per layer — run by one generic runner, `run.py`. Adding a
+pipeline (or another location) is a YAML edit, no new Python.
 
 ```sh
 uv run python run.py pipelines/holidays.yaml                          # one file, once
@@ -88,8 +89,8 @@ run: bronze writes Parquet files to a bucket, silver loads a database.
 `dagster_dlt.dlt_assets`, and declares silver as depending on bronze, so
 ordering is an edge in the graph rather than a gap between two cron times.
 
-Keys are `<tier>/<source>/<resource>`, so `bysykkel_trips` bronze is three
-assets — one per month listed — feeding one `silver/bysykkel_trips/trips`.
+Keys are `<tier>/<source>/<resource>`, so `holidays` bronze is three assets —
+one per year listed — feeding one `silver/holidays/public_holidays`.
 Dagster executes dlt itself rather than calling an opaque runner, which is
 what surfaces dlt's own load metadata (table name, column schema, dataset) on
 each materialisation.
@@ -180,25 +181,28 @@ extras:
   for every pipeline in a file — used by the test suite to substitute DuckDB);
   Postgres credentials come from `DESTINATION__POSTGRES__CREDENTIALS`.
 - **`schedule`** is a standard 5-field cron expression (e.g. `"*/15 * * * *"`),
-  used only by `orchestrator.py` — `run.py` ignores it.
-- **`enabled: true`** opts a pipeline into `orchestrator.py` scheduling — it
-  defaults to `false`, so a pipeline is skipped until explicitly enabled.
+  used only by Dagster — `run.py` ignores it. Only the bronze layer may set it:
+  there is one schedule per file and silver follows as a dependency, so a
+  `schedule` on silver is rejected rather than left looking meaningful.
+- **`enabled: true`** starts the schedule running — it defaults to `false`, so
+  a pipeline is visible in the UI but stopped until explicitly enabled. Bronze
+  only, for the same reason.
 
 Errors follow one rule: **raise where the problem is found, handle only where
 there is a valid alternative.** `config.py` validates a whole file up front
 and raises `ConfigError`; nothing downstream re-checks, so `run.py` reads a
 `Layer` without guarding every access. Validating everything before anything
 runs also means a typo is caught before any pipeline executes — and under
-`orchestrator.py`, at startup rather than whenever the job fires.
+Dagster, when the code location loads rather than whenever the schedule fires.
 
-Two callers can decide something useful about a `ConfigError`: `main()` turns
-it into a message and exit 1 (no traceback — a typo is not a bug report), and
-`orchestrator.py` catches it per job so one broken pipeline doesn't unschedule
-the others. Its startup is deliberately less forgiving: a malformed config
-there means some pipeline would silently never run, so the container
-crashloops instead of coming up half-scheduled. `ConfigError` subclasses
-`Exception`, not `SystemExit`, precisely so the per-job `except Exception` can
-see it.
+`main()` is the one caller that decides something about a `ConfigError`: it
+turns it into a message and exit 1 (no traceback — a typo is not a bug
+report). `definitions.py` deliberately catches nothing. A malformed config
+there means some pipeline would silently never run, so the whole code location
+fails to load rather than coming up half-scheduled with the broken file quietly
+absent. `ConfigError` subclasses `Exception`, not `SystemExit`, so Dagster's
+own `except Exception` sees it as a failed load — a `BaseException` would sail
+straight past and take the daemon down.
 
 Validation splits by who owns the key, but both halves run through the same
 validator. The layer envelope is ours, so it's a `TypedDict` checked by dlt's
@@ -290,7 +294,7 @@ other in view:
 
 | Pipeline | Notes |
 |---|---|
-| `bysykkel_trips` | [`pipelines/bysykkel_trips.md`](pipelines/bysykkel_trips.md) — monthly schedule, months listed by hand (avoidably) |
+| `bysykkel_trips` | [`pipelines/bysykkel_trips.md`](pipelines/bysykkel_trips.md) — anonymous bucket listing, the deliberately bounded year glob |
 | `bysykkel_stations` | [`pipelines/bysykkel_stations.md`](pipelines/bysykkel_stations.md) — grain per run, `station_id` as string |
 | `weather` | [`pipelines/weather.md`](pipelines/weather.md) — the Frost credential, the hardcoded time window |
 | `holidays` | [`pipelines/holidays.md`](pipelines/holidays.md) — years listed by hand |
@@ -312,14 +316,15 @@ the test suite runs it. Note the **two separate config namespaces for the same
 bucket**: `DESTINATION__FILESYSTEM__*` is bronze writing,
 `SOURCES__FILESYSTEM__*` is silver reading.
 
-Where the pipeline runs is `orchestrator.py` (the Dockerfile's default command),
-a single long-running process that fires each pipeline on its own `schedule`.
-Credentials still come in from outside — e.g. injected from a Kubernetes Secret
-into the Deployment running the image.
+Where the pipelines run is the Dagster daemon — `dagster-daemon run`, the
+Dockerfile's default command — which fires each schedule and queues the runs.
+`dagster.yaml` keeps run and event storage in Postgres and caps it at one
+concurrent run. Credentials still come in from outside — e.g. injected from a
+Kubernetes Secret into the Deployment running the image.
 
 ## Notes
 
-- Declarative pipeline configs go in `pipelines/`; `run.py` runs them once, `orchestrator.py` runs them on schedule.
+- Declarative pipeline configs go in `pipelines/`; `run.py` runs a file once, Dagster runs them on schedule via `definitions.py`.
 - Credentials come from env (`DESTINATION__POSTGRES__CREDENTIALS`) — never commit them; `.env` is git-ignored.
 - dlt's local working state (`.dlt/pipelines/`) is git-ignored.
 

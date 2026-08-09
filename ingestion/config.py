@@ -62,7 +62,11 @@ class Layer(_LayerRequired, total=False):
 
     destination: str
     loader_file_format: TLoaderFileFormat
-    # schedule/enabled drive the Dagster schedule; run.py ignores both
+    # schedule/enabled drive the Dagster schedule; run.py ignores both. There
+    # is one schedule per *file*, on the first layer, and the later layers
+    # follow as asset dependencies — so only the first layer may declare them,
+    # which `parse` enforces rather than leaving a silver `schedule:` to look
+    # like it does something.
     schedule: str
     enabled: bool
 
@@ -144,6 +148,13 @@ def parse(doc: Any, path: str = "<config>") -> list[Layer]:
 
     layers = [doc[name] for name in LAYERS]
     for name, layer in zip(LAYERS, layers, strict=True):
+        if name != LAYERS[0]:
+            for key in ("schedule", "enabled"):
+                if key in layer:
+                    raise ConfigError(
+                        f"{path}: {name}.{key} — only {LAYERS[0]} is scheduled; "
+                        f"{name} runs as its dependency, so this would do nothing"
+                    )
         source_type = SOURCE_TYPES.get(layer["type"])
         if source_type is None:
             raise ConfigError(

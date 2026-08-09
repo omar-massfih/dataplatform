@@ -27,8 +27,6 @@ silver:
   type: filesystem_source
   destination: postgres
   dataset_name: oslo
-  schedule: "30 3 2 1 *"
-  enabled: true
   source:
     resources:
       - name: public_holidays

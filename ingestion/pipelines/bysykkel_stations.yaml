@@ -24,8 +24,6 @@ silver:
   type: filesystem_source
   destination: postgres
   dataset_name: oslo
-  schedule: "30 4 * * *"
-  enabled: true
   source:
     resources:
       - name: stations

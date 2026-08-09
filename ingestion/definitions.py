@@ -11,16 +11,12 @@ load nothing and report success.
 
 Asset keys are `<tier>/<source>/<resource>`, e.g. `bronze/weather/oslo_hourly`.
 Every silver asset for a source depends on every bronze asset for it, because
-silver reads one glob covering whatever bronze wrote — `bysykkel_trips` bronze
-is three monthly resources feeding one silver table.
+silver reads one glob covering whatever bronze wrote — `holidays` bronze is
+three per-year resources feeding one silver table.
 
 One job and one schedule per pipeline *file*, on the bronze layer's cron;
 silver needs none of its own.
 """
-
-# No `from __future__ import annotations` here, deliberately: it turns the
-# asset's `context` hint into a string that dagster resolves at runtime and
-# rejects. `dlt_assets` requires that parameter, so the hint has to stay real.
 
 import glob
 import os
@@ -61,13 +57,7 @@ class _LayerTranslator(DagsterDltTranslator):
         )
 
 
-def _keys(layer: config.Layer, tier: str, source: str) -> list[dg.AssetKey]:
-    built = SOURCE_TYPES[layer["type"]].build(layer["source"])
-    return [dg.AssetKey([tier, source, name]) for name in built.resources]
-
-
-def _layer_assets(layer: config.Layer, tier: str, source: str, deps: list):
-    dlt_source = SOURCE_TYPES[layer["type"]].build(layer["source"])
+def _layer_assets(dlt_source, layer: config.Layer, tier: str, source: str, deps: list):
     pipeline = dlt.pipeline(
         pipeline_name=layer["pipeline_name"],
         destination=config.destination_for(layer),
@@ -100,8 +90,11 @@ def build_defs(pipelines_dir: str = PIPELINES_DIR) -> dg.Definitions:
         keys: list[dg.AssetKey] = []
         previous: list[dg.AssetKey] = []
         for tier, layer in zip(config.LAYERS, layers, strict=True):
-            assets.append(_layer_assets(layer, tier, source, previous))
-            tier_keys = _keys(layer, tier, source)
+            dlt_source = SOURCE_TYPES[layer["type"]].build(layer["source"])
+            assets.append(_layer_assets(dlt_source, layer, tier, source, previous))
+            tier_keys = [
+                dg.AssetKey([tier, source, name]) for name in dlt_source.resources
+            ]
             keys.extend(tier_keys)
             previous = tier_keys
 

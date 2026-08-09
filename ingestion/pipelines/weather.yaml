@@ -31,8 +31,6 @@ silver:
   type: filesystem_source
   destination: postgres
   dataset_name: oslo
-  schedule: "30 5 * * *"
-  enabled: true
   source:
     resources:
       - name: weather_observations
