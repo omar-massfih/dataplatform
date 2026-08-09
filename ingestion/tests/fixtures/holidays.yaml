@@ -1,7 +1,7 @@
 # the same API -> bucket -> warehouse path the real pipelines use, but against
 # a 2 KB response and a single year
-bronze:
-  pipeline_name: holidays_bronze
+landing:
+  pipeline_name: holidays_landing
   type: rest_api
   destination: filesystem
   dataset_name: cal
@@ -17,8 +17,8 @@ bronze:
         max_table_nesting: 0
         endpoint: { path: PublicHolidays/2026/NO }
 
-silver:
-  pipeline_name: holidays
+bronze:
+  pipeline_name: holidays_bronze
   type: filesystem_source
   destination: duckdb
   dataset_name: cal

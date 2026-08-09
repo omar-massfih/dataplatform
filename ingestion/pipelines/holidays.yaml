@@ -1,5 +1,5 @@
-bronze:
-  pipeline_name: holidays_bronze
+landing:
+  pipeline_name: holidays_landing
   type: rest_api
   destination: filesystem
   dataset_name: oslo
@@ -22,8 +22,8 @@ bronze:
       - name: no_2027
         endpoint: { path: PublicHolidays/2027/NO }
 
-silver:
-  pipeline_name: holidays
+bronze:
+  pipeline_name: holidays_bronze
   type: filesystem_source
   destination: postgres
   dataset_name: oslo

@@ -5,17 +5,17 @@ The YAML stays the source of truth. Each dlt *resource* becomes an asset via
 metadata rather than treating a whole layer as one opaque call.
 
 Ordering is an edge in the graph, not a gap between two cron times. Under the
-previous scheduler each layer had its own cron 30 minutes apart; a bronze that
-failed or overran still let silver fire, and silver would read a stale bucket,
+previous scheduler each layer had its own cron 30 minutes apart; a landing that
+failed or overran still let bronze fire, and bronze would read a stale bucket,
 load nothing and report success.
 
-Asset keys are `<tier>/<source>/<resource>`, e.g. `bronze/weather/oslo_hourly`.
-Every silver asset for a source depends on every bronze asset for it, because
-silver reads one glob covering whatever bronze wrote — `holidays` bronze is
-three per-year resources feeding one silver table.
+Asset keys are `<tier>/<source>/<resource>`, e.g. `landing/weather/oslo_hourly`.
+Every bronze asset for a source depends on every landing asset for it, because
+bronze reads one glob covering whatever landing wrote — `holidays` landing is
+three per-year resources feeding one bronze table.
 
-One job and one schedule per pipeline *file*, on the bronze layer's cron;
-silver needs none of its own.
+One job and one schedule per pipeline *file*, on the landing layer's cron;
+bronze needs none of its own.
 """
 
 import glob
@@ -34,7 +34,7 @@ PIPELINES_DIR = os.path.join(os.path.dirname(__file__), "pipelines")
 
 
 class _LayerTranslator(DagsterDltTranslator):
-    """Names assets per layer and wires silver's dependency on bronze.
+    """Names assets per layer and wires bronze's dependency on landing.
 
     dagster-dlt's default key is `dlt_<source>_<resource>`, and its default
     dependency walks a transformer back to its parent pipe — which for the

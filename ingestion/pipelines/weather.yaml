@@ -1,5 +1,5 @@
-bronze:
-  pipeline_name: weather_bronze
+landing:
+  pipeline_name: weather_landing
   type: rest_api
   destination: filesystem
   dataset_name: oslo
@@ -26,8 +26,8 @@ bronze:
             levels: default
             referencetime: 2026-06-01T00:00:00Z/2030-01-01T00:00:00Z
 
-silver:
-  pipeline_name: weather
+bronze:
+  pipeline_name: weather_bronze
   type: filesystem_source
   destination: postgres
   dataset_name: oslo

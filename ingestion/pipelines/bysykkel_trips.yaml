@@ -1,5 +1,5 @@
-bronze:
-  pipeline_name: bysykkel_trips_bronze
+landing:
+  pipeline_name: bysykkel_trips_landing
   type: filesystem_source
   destination: filesystem
   dataset_name: oslo
@@ -17,8 +17,8 @@ bronze:
         table_name: trips
         write_disposition: append
 
-silver:
-  pipeline_name: bysykkel_trips
+bronze:
+  pipeline_name: bysykkel_trips_bronze
   type: filesystem_source
   destination: postgres
   dataset_name: oslo

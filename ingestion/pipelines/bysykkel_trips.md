@@ -1,6 +1,6 @@
 # bysykkel_trips — why
 
-**Months discover themselves.** Bronze reads the publisher's bucket directly
+**Months discover themselves.** Landing reads the publisher's bucket directly
 rather than naming each month:
 
     bucket_url: gs://data.urbansharing.com/oslobysykkel.no/trips/v1
@@ -38,10 +38,10 @@ account for a `gs://` bucket even when it is public, so `anonymous: true`
 passes a `gcsfs.GCSFileSystem(token="anon")` as `credentials`, which bypasses
 that resolution.
 
-**Silver's key is composite** — `[started_at, start_station_id,
+**Bronze's key is composite** — `[started_at, start_station_id,
 end_station_id]` — because the feed carries no trip id. `started_at` is
 millisecond-precision, so a collision needs two bikes leaving one station in
 the same millisecond for the same destination.
 
 **Incomplete trips are kept.** A row with no `end_station_id` never finished;
-bronze does not filter.
+neither landing nor bronze filters. Dropping them is silver's call.

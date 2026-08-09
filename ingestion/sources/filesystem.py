@@ -1,4 +1,4 @@
-"""Reading Parquet back out of the bucket — what silver is built on.
+"""Reading Parquet back out of the bucket — what bronze is built on.
 
 dlt ships `filesystem()` and `read_parquet()` but no source function pairing
 them, and no TypedDict for the config block, so both are assembled here.
@@ -13,7 +13,7 @@ import dlt
 from dlt.common.schema.typing import (
     TColumnNames,
     TTableSchemaColumns,
-    TWriteDisposition,
+    TWriteDispositionConfig,
 )
 from dlt.sources import incremental
 from dlt.sources.filesystem import (
@@ -42,14 +42,21 @@ class Resource(_ResourceRequired, total=False):
     `apply_hints()` — but the block is assembled here, so dlt ships no
     TypedDict for it as a whole.
 
-    The *fields* are dlt's own types even so: `TWriteDisposition` rejects a
-    typo'd `mrge`, and `TTableSchemaColumns` validates inside `columns`, down
-    to `data_type`.
+    The *fields* are dlt's own types even so: `TWriteDispositionConfig`
+    rejects a typo'd `mrge`, and `TTableSchemaColumns` validates inside
+    `columns`, down to `data_type`.
+
+    `TWriteDispositionConfig`, not `TWriteDisposition`: the latter is a Literal
+    of plain strings, which cannot express a merge *strategy*. The dict form
+    `{disposition: merge, strategy: scd2}` is what historises a dimension, and
+    it keys off `merge_key` rather than `primary_key` — scd2 ignores the
+    latter, since the row hash is what decides whether a version is new.
     """
 
     table_name: str
-    write_disposition: TWriteDisposition
+    write_disposition: TWriteDispositionConfig
     primary_key: TColumnNames
+    merge_key: TColumnNames
     columns: TTableSchemaColumns
     max_table_nesting: int
     # defaults to SOURCES__FILESYSTEM__*; set it to read a different bucket
@@ -110,6 +117,7 @@ def _resource(res: dict):
         table_name=res.get("table_name"),
         write_disposition=res.get("write_disposition"),
         primary_key=res.get("primary_key"),
+        merge_key=res.get("merge_key"),
         columns=res.get("columns"),
     )
     # `is not None`, not truthiness: 0 is a meaningful value here
@@ -119,7 +127,6 @@ def _resource(res: dict):
 
 
 def build(source: dict) -> dlt.sources.DltSource:
-    # this name ends up in every asset key dagster-dlt derives
     @dlt.source(name="filesystem_source")
     def _source():
         return [_resource(res) for res in source["resources"]]

@@ -1,8 +1,8 @@
 # ingestion
 
 The **extract & load** component of this platform: [dlt](https://dlthub.com)
-(data load tool) pipelines pulling from APIs into Postgres, producing the bronze layer
-(see the [repo README](../README.md)).
+(data load tool) pipelines pulling from APIs into Postgres, producing the
+landing and bronze layers (see the [repo README](../README.md)).
 
 Self-contained — its own `pyproject.toml`, lockfile and image. Every command
 below runs **from this directory**.
@@ -52,7 +52,7 @@ Point at a Postgres and run the smallest bundled pipeline:
 ```sh
 export DESTINATION__POSTGRES__CREDENTIALS="postgresql://user:pass@localhost:5432/mydb"
 uv run python run.py pipelines/holidays.yaml
-uv run dlt pipeline holidays show   # inspect what landed
+uv run dlt pipeline holidays_bronze show   # inspect what landed
 ```
 
 New to dlt? `dlt init <source> postgres` scaffolds a verified source to explore.
@@ -71,26 +71,26 @@ uv run python run.py pipelines/holidays.yaml pipelines/bysykkel_stations.yaml   
 uv run dagster dev                                              # dagster UI + daemon, everything on its schedule
 ```
 
-Every pipeline file declares **exactly two top-level keys** — `bronze` and
-`silver` — and `config.py` rejects a file with any other key or with either
+Every pipeline file declares **exactly two top-level keys** — `landing` and
+`bronze` — and `config.py` rejects a file with any other key or with either
 missing. There is no flat form and no optional layer, so a reader never has to
 work out which shape a given file is.
 
 They are separate pipelines because they cannot share one `dlt.pipeline()`
-run: bronze writes Parquet files to a bucket, silver loads a database.
+run: landing writes Parquet files to a bucket, bronze loads a database.
 
-- **`bronze`** — `type: rest_api`, `destination: filesystem`. The API's
-  response, landed in object storage as Parquet.
-- **`silver`** — `type: filesystem_source`, `destination: postgres`. Those
+- **`landing`** — `type: rest_api`, `destination: filesystem`. The API's
+  response, put in object storage as Parquet.
+- **`bronze`** — `type: filesystem_source`, `destination: postgres`. Those
   files read back, deduplicated and typed into the tables you query.
 
-`run.py` runs bronze then silver, in that order, for one-off runs.
+`run.py` runs landing then bronze, in that order, for one-off runs.
 `definitions.py` turns each dlt **resource** into a Dagster asset via
-`dagster_dlt.dlt_assets`, and declares silver as depending on bronze, so
+`dagster_dlt.dlt_assets`, and declares bronze as depending on landing, so
 ordering is an edge in the graph rather than a gap between two cron times.
 
-Keys are `<tier>/<source>/<resource>`, so `holidays` bronze is three assets —
-one per year listed — feeding one `silver/holidays/public_holidays`.
+Keys are `<tier>/<source>/<resource>`, so `holidays` landing is three assets —
+one per year listed — feeding one `bronze/holidays/public_holidays`.
 Dagster executes dlt itself rather than calling an opaque runner, which is
 what surfaces dlt's own load metadata (table name, column schema, dataset) on
 each materialisation.
@@ -101,51 +101,97 @@ loading the definitions needs `weather`'s Frost credential — the UI cannot
 draw the graph without it, even though it never runs anything.
 
 That distinction is the reason for Dagster here. The previous scheduler gave
-each layer its own cron and separated them by 30 minutes; if bronze failed or
-overran, silver fired anyway, found nothing new in the bucket, loaded nothing
-and reported success. The failure was silent. Now a failed bronze means silver
+each layer its own cron and separated them by 30 minutes; if landing failed or
+overran, bronze fired anyway, found nothing new in the bucket, loaded nothing
+and reported success. The failure was silent. Now a failed landing means bronze
 does not run at all — checked in
-`test_dagster_silver_depends_on_bronze`, and by breaking bronze on purpose and
-watching silver never execute.
+`test_dagster_bronze_depends_on_landing`, and by breaking landing on purpose
+and watching bronze never execute.
 
-One job and one schedule per pipeline *file*, taken from the bronze layer's
-`schedule`. Silver needs none of its own. `enabled: false` still ships the
+One job and one schedule per pipeline *file*, taken from the landing layer's
+`schedule`. Bronze needs none of its own. `enabled: false` still ships the
 schedule but leaves it stopped, so a pipeline is visible in the UI before it
 is live.
 
-**Bronze is raw, in the strict sense.** Every bronze resource is
+**Landing is raw, in the strict sense.** Every landing resource is
 `write_disposition: append`, and nothing casts, filters, renames, joins or
-deduplicates. A row in bronze is what the API returned, on the run it was
+deduplicates. A row in landing is what the API returned, on the run it was
 returned. That is what makes the data reproducible: a downstream mistake is
-fixed by rebuilding silver from the bucket, not by re-requesting from a source
-that rate-limits, charges, changes its schema, or no longer serves data that
-old. For `bysykkel_trips` that saving is ~264 MB per rebuild.
+fixed by rebuilding from the bucket, not by re-requesting from a source that
+rate-limits, charges, changes its schema, or no longer serves data that old.
+For `bysykkel_trips` that saving is ~264 MB per rebuild.
 
 Two things follow that look like defects and aren't:
 
 - **Duplicates accumulate in the bucket.** `weather` re-fetches its whole
   fixed window on every run, so most rows repeat. They are evidence of what
   Frost returned that day.
-- **Bronze is not a current view.** `stations` holds one row per station *per
-  run*. Silver is what collapses that, merging on `station_id`.
+- **Landing is not a current view.** `stations` holds one row per station *per
+  run*. Bronze is what collapses that — to one row per *version*, since that
+  resource is scd2.
 
-**`config.py` enforces the contract, it does not just document it.** A layer
-in `RAW_LAYERS` that sets `write_disposition` to anything but `append`, or
-sets `primary_key` at all, is rejected at parse time — in `resource_defaults`
-as well as on an individual resource. Unlike a typo, `merge` there is not
-malformed: dlt accepts it, the pipeline runs, the rows load. It just quietly
-stops being bronze, and nothing downstream would notice. Rejecting also beats
-silently overriding — a config that says `merge` while the runner appends is
-worse than one that refuses to start.
+**`config.py` enforces both contracts, it does not just document them.** The
+two rules are mirror images, and each catches a config dlt itself would accept
+and run:
 
-`RAW_LAYERS` is `("bronze",)`, not every layer: silver is precisely where the
-casting and deduplicating bronze forbids is supposed to happen. Its keys are
-`(date, local_name)` for holidays, `(source_id, reference_time)` for weather,
-`(started_at, start_station_id, end_station_id)` for trips, and `station_id`
-for stations — which is also where GBFS's string id is cast to `bigint`.
+- A layer in `RAW_LAYERS` (`("landing",)`) that sets `write_disposition` to
+  anything but `append`, or sets `primary_key` at all, is rejected at parse
+  time — in `resource_defaults` as well as on an individual resource. `merge`
+  there is not malformed: the pipeline runs and the rows load. It just quietly
+  stops being raw, and nothing downstream would notice.
+- A layer in `HISTORIZED_LAYERS` (`("bronze",)`) that sets
+  `write_disposition: replace`, or declares neither `primary_key` nor
+  `merge_key`, is rejected for the opposite reason. `replace` discards every
+  row earlier runs loaded, and since dbt reads Postgres and cannot reach the
+  bucket, nothing downstream could get them back. A missing key is the quieter
+  version: dlt's default is `append`, so the layer would accumulate a fresh
+  copy of the source per run while looking like it worked. Either key
+  satisfies it, because scd2 uses `merge_key` and a plain merge uses
+  `primary_key`. (Per resource only — `filesystem_source`'s spec has no
+  `resource_defaults` block for a hint to hide in.)
+
+Rejecting beats silently overriding in both directions: a config that says
+`merge` while the runner appends is worse than one that refuses to start.
+
+Bronze's keys are `(date, local_name)` for holidays, `(source_id,
+reference_time)` for weather, and `(started_at, start_station_id,
+end_station_id)` for trips.
+
+**`stations` is the exception: scd2, not a plain merge.** Merging on
+`station_id` alone would keep only the newest version, so a station that is
+renamed, moved or resized would overwrite its own past. It declares
+
+```yaml
+write_disposition:
+  disposition: merge
+  strategy: scd2
+merge_key: [station_id]
+```
+
+`merge_key`, not `primary_key` — scd2 ignores the latter, because a row *hash*
+is what decides whether a version is new; the key only scopes which records
+get retired. dlt adds `_dlt_valid_from` / `_dlt_valid_to`, so the current list
+is `where _dlt_valid_to is null` and a point-in-time join is a `between` on
+`started_at`. That resource is also where GBFS's string id is cast to
+`bigint`.
+
+Two consequences of how dlt retires records, both intended here. A station
+that *changes* gets its old row closed and a new one inserted. A station that
+vanishes from the feed entirely stays open — dlt only retires absent records
+whose `merge_key` is present in the incoming load, so a station dropping out
+is not read as a deletion. That is the right default against an API that could
+simply be having a bad morning.
+
+Accepting that dict at all is why `Resource.write_disposition` in
+`sources/filesystem.py` is typed `TWriteDispositionConfig` rather than
+`TWriteDisposition`: the latter is a Literal of plain strings and cannot
+express a strategy. `test_stations_bronze_historises` asserts the hint on the
+schema dlt actually computes, since it passes through a TypedDict,
+`apply_hints`, and dlt's merge-dict parsing before it means anything — and a
+silent drop anywhere along there still looks like a working pipeline.
 
 dlt stamps `_dlt_load_id` on every row, joinable to `_dlt_loads` for the
-ingest timestamp, so the lineage bronze wants comes for free.
+ingest timestamp, so the lineage landing wants comes for free.
 
 `max_table_nesting: 0` stays, and it is not an exception to the rule: it keeps
 a nested array inline exactly as sent. Letting dlt shred it into child tables
@@ -154,16 +200,17 @@ joined on ids it regenerates each run would be *more* processing, not less.
 **Not dlt's `staging=` parameter.** That looks like the same idea and isn't.
 Staging lets a warehouse bulk-`COPY` from object storage during a load: the
 files belong to one load package, `truncate_staging_dataset` can wipe them,
-and nothing re-reads them. Bronze is kept and re-read. It also cannot be used
+and nothing re-reads them. Landing is kept and re-read. It also cannot be used
 here regardless: Postgres is not a `SupportsStagingDestination`, so dlt raises
 `DestinationLoadingViaStagingNotSupported`.
 
-Bronze files are written under a dated layout,
+Landing files are written under a dated layout,
 `{table_name}/{YYYY}-{MM}-{DD}/{load_id}.{file_id}.{ext}`, which is why each
-silver `file_glob` carries a `*/` for the date directory. The layout lives in
-`run.py` rather than the environment precisely so it cannot drift from those
-globs — if it did, silver would silently match nothing. dlt permits only
-`{schema_name}` ahead of `{table_name}`, so the date nests underneath.
+bronze `file_glob` carries a `*/` for the date directory. The layout lives in
+`config.py` (`LANDING_LAYOUT`) rather than the environment precisely so it
+cannot drift from those globs — if it did, bronze would silently match
+nothing. dlt permits only `{schema_name}` ahead of `{table_name}`, so the date
+nests underneath.
 
 The consequence to know: **a run re-downloads whatever its window covers.**
 `weather` re-fetches its whole fixed window every day. `trips` re-fetches
@@ -181,12 +228,12 @@ extras:
   for every pipeline in a file — used by the test suite to substitute DuckDB);
   Postgres credentials come from `DESTINATION__POSTGRES__CREDENTIALS`.
 - **`schedule`** is a standard 5-field cron expression (e.g. `"*/15 * * * *"`),
-  used only by Dagster — `run.py` ignores it. Only the bronze layer may set it:
-  there is one schedule per file and silver follows as a dependency, so a
-  `schedule` on silver is rejected rather than left looking meaningful.
+  used only by Dagster — `run.py` ignores it. Only the landing layer may set
+  it: there is one schedule per file and bronze follows as a dependency, so a
+  `schedule` on bronze is rejected rather than left looking meaningful.
 - **`enabled: true`** starts the schedule running — it defaults to `false`, so
-  a pipeline is visible in the UI but stopped until explicitly enabled. Bronze
-  only, for the same reason.
+  a pipeline is visible in the UI but stopped until explicitly enabled.
+  Landing only, for the same reason.
 
 Errors follow one rule: **raise where the problem is found, handle only where
 there is a valid alternative.** `config.py` validates a whole file up front
@@ -277,15 +324,16 @@ reading the docs:
 
 - GBFS sends `station_id` as a JSON **string** while the trip feed sends it
   as a **number**. The id spaces do match (268 of 269 station ids seen in one
-  month of trips are in the current GBFS snapshot). Bronze keeps both as sent
-  — a `columns: {station_id: {data_type: bigint}}` hint would make bronze
-  disagree with the API — so the join is text-to-bigint and needs a cast
-  until silver reconciles them.
+  month of trips are in the current GBFS snapshot). Landing keeps both as
+  sent — a `columns: {station_id: {data_type: bigint}}` hint there would make
+  landing disagree with the API — so the cast happens in bronze, which does
+  carry that hint. Reconciling the two id spaces properly is silver's job.
 - The missing one is the point of the other caveat: a trip can reference a
-  station that is no longer in service. Appending daily means the history has
-  it even when the current list doesn't — but a join against "current"
-  (`distinct on (station_id) … order by _dlt_load_id desc`) still won't. Join
-  **left**, or you silently drop trips.
+  station that is no longer in service. scd2 leaves such a station open rather
+  than retiring it, so it keeps the row it had when it last appeared — but one
+  id in that month's trips was never in GBFS at all, and no amount of history
+  produces a row that was never sent. Join **left**, or you silently drop
+  trips.
 
 ### Per pipeline
 
@@ -309,12 +357,12 @@ deployment. Point it at any Postgres; see `.env.example`.
 authenticates with HTTP basic — client id as the username, empty password,
 from `CREDENTIALS__USERNAME` / `CREDENTIALS__PASSWORD`.
 
-Bronze needs an S3-compatible bucket — [Garage](https://garagehq.deuxfleurs.fr/)
+Landing needs an S3-compatible bucket — [Garage](https://garagehq.deuxfleurs.fr/)
 in production, deployed alongside this in the `platform` repo; locally any
 S3-compatible endpoint works, including a bare `file://` path, which is how
 the test suite runs it. Note the **two separate config namespaces for the same
-bucket**: `DESTINATION__FILESYSTEM__*` is bronze writing,
-`SOURCES__FILESYSTEM__*` is silver reading.
+bucket**: `DESTINATION__FILESYSTEM__*` is landing writing,
+`SOURCES__FILESYSTEM__*` is bronze reading.
 
 Where the pipelines run is the Dagster daemon — `dagster-daemon run`, the
 Dockerfile's default command — which fires each schedule and queues the runs.

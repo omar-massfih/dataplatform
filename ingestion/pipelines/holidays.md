@@ -4,7 +4,7 @@
 line added. Same shape as the trip months, but the annual schedule makes
 re-fetching all of them trivial.
 
-**Silver's key is `[date, local_name]`, not `date`.** 17 May 2027 is two
+**Bronze's key is `[date, local_name]`, not `date`.** 17 May 2027 is two
 holidays; deduplicating on date alone would drop one.
 
 **`max_table_nesting: 0` is not the default.** Unset means effectively

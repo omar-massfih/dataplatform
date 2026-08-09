@@ -3,7 +3,7 @@
 - dispatch (run.py): picks a builder by `type`, rejects unknown/missing ones
 - full stack: pipeline YAML -> builder -> runner -> DuckDB, real schema + rows
 - every shipped pipelines/*.yaml parses and builds (no network)
-- structure: a pipeline file declares exactly `bronze`, nothing else
+- structure: a pipeline file declares exactly `landing` and `bronze`
 
 DuckDB (not Postgres) keeps this hermetic — only the API call goes out. Each
 subprocess gets its own HOME so dlt's pipeline state / db file stay isolated.
@@ -25,8 +25,10 @@ import yaml
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
-from config import ConfigError, parse  # noqa: E402
+from config import LAYERS, ConfigError, parse  # noqa: E402
 from sources import SOURCE_TYPES  # noqa: E402
+
+STATIONS = "bysykkel_stations.yaml"
 
 
 def run_pipeline_file(
@@ -58,23 +60,34 @@ def test_rest_api_builder_registered():
     assert "rest_api" in SOURCE_TYPES
 
 
+# the smallest bronze block that satisfies _check_historized, as YAML text
+BRONZE_BLOCK = (
+    "bronze:\n"
+    "  pipeline_name: b\n"
+    "  type: filesystem_source\n"
+    "  destination: duckdb\n"
+    "  dataset_name: y\n"
+    "  source:\n"
+    "    resources:\n"
+    "      - name: r\n"
+    "        file_glob: 'g/*.parquet'\n"
+    "        write_disposition: merge\n"
+    "        primary_key: [id]\n"
+)
+
+
 def _pipeline(tmp_path, name: str, source_type: str | None = "rest_api"):
-    """Smallest config the runner accepts: one layer, nothing else."""
+    """Smallest config the runner accepts: two layers, nothing else."""
     cfg = tmp_path / name
     cfg.write_text(
-        "bronze:\n"
+        "landing:\n"
         "  pipeline_name: x\n"
         + (f"  type: {source_type}\n" if source_type else "")
         + "  destination: duckdb\n"
         "  dataset_name: y\n"
         "  source:\n"
         "    client: {base_url: 'https://example.test'}\n"
-        "    resources: [{name: r, endpoint: {path: p}}]\n" + "silver:\n"
-        "  pipeline_name: s\n"
-        "  type: filesystem_source\n"
-        "  destination: duckdb\n"
-        "  dataset_name: y\n"
-        "  source: {resources: [{name: r, file_glob: 'g/*.parquet'}]}\n"
+        "    resources: [{name: r, endpoint: {path: p}}]\n" + BRONZE_BLOCK
     )
     return cfg
 
@@ -96,7 +109,7 @@ def test_config_validated_before_anything_runs(tmp_path):
     cfg = _pipeline(tmp_path, "bad_type.yaml", "nope")
     r = run_pipeline_file(cfg, tmp_path)
     assert r.returncode != 0
-    assert "bronze.type: unknown source type" in (r.stdout + r.stderr)
+    assert "landing.type: unknown source type" in (r.stdout + r.stderr)
     assert not list(tmp_path.rglob("*.duckdb")), "a pipeline ran despite a bad config"
 
 
@@ -116,7 +129,7 @@ def test_missing_layer_rejected(tmp_path):
     assert r.returncode != 0
     # both are required; the set's order is not stable, so check names not text
     assert "missing required fields" in out
-    assert "'bronze'" in out and "'silver'" in out
+    assert "'landing'" in out and "'bronze'" in out
 
 
 @pytest.mark.parametrize(
@@ -124,7 +137,7 @@ def test_missing_layer_rejected(tmp_path):
     [
         (None, "expected a mapping"),  # an empty file
         (["a", "b"], "expected a mapping"),  # a sequence, not a mapping
-        ({"bronze": None, "silver": None}, "invalid type `NoneType`"),
+        ({"landing": None, "bronze": None}, "invalid type `NoneType`"),
     ],
     ids=["empty", "sequence", "blank-layer"],
 )
@@ -158,7 +171,7 @@ def test_rest_api_source_typo_rejected(tmp_path):
     TypedDict check would let an unknown key through."""
     cfg = tmp_path / "typo.yaml"
     cfg.write_text(
-        "bronze:\n"
+        "landing:\n"
         "  pipeline_name: x\n"
         "  type: rest_api\n"
         "  destination: duckdb\n"
@@ -167,26 +180,21 @@ def test_rest_api_source_typo_rejected(tmp_path):
         "    client: {base_url: 'https://example.test'}\n"
         "    resources:\n"
         "      - name: r\n"
-        "        endpoint: {pathh: p}\n" + "silver:\n"
-        "  pipeline_name: s\n"
-        "  type: filesystem_source\n"
-        "  destination: duckdb\n"
-        "  dataset_name: y\n"
-        "  source: {resources: [{name: r, file_glob: 'g/*.parquet'}]}\n"
+        "        endpoint: {pathh: p}\n" + BRONZE_BLOCK
     )
     r = run_pipeline_file(cfg, tmp_path)
     assert r.returncode != 0
-    assert "bronze.source" in (r.stdout + r.stderr)
+    assert "landing.source" in (r.stdout + r.stderr)
 
 
 @pytest.mark.parametrize("key, value", [("schedule", "0 5 * * *"), ("enabled", True)])
-def test_schedule_on_silver_rejected(tmp_path, key, value):
-    """Only bronze is scheduled — silver runs as its asset dependency. A
-    `schedule:` on silver would look like it moved something and move nothing.
+def test_schedule_on_bronze_rejected(tmp_path, key, value):
+    """Only landing is scheduled — bronze runs as its asset dependency. A
+    `schedule:` on bronze would look like it moved something and move nothing.
     """
     doc = yaml.safe_load(_pipeline(tmp_path, "sched.yaml").read_text())
-    doc["silver"][key] = value
-    with pytest.raises(ConfigError, match=f"silver.{key}"):
+    doc["bronze"][key] = value
+    with pytest.raises(ConfigError, match=f"bronze.{key}"):
         parse(doc, "sched.yaml")
 
 
@@ -194,7 +202,7 @@ def test_reader_typo_rejected(tmp_path):
     """`reader` is a Literal, so the validator catches `cvs` here rather than
     letting it reach the READERS lookup as a KeyError."""
     doc = yaml.safe_load(_pipeline(tmp_path, "reader.yaml").read_text())
-    doc["silver"]["source"]["resources"][0]["reader"] = "cvs"
+    doc["bronze"]["source"]["resources"][0]["reader"] = "cvs"
     with pytest.raises(ConfigError, match="reader=cvs"):
         parse(doc, "reader.yaml")
 
@@ -213,7 +221,7 @@ def test_write_disposition_typo_rejected(tmp_path):
     """dlt's own field types catch a bad value, not just a bad key."""
     cfg = tmp_path / "wd.yaml"
     cfg.write_text(
-        "bronze:\n"
+        "landing:\n"
         "  pipeline_name: x\n"
         "  type: rest_api\n"
         "  destination: duckdb\n"
@@ -223,33 +231,41 @@ def test_write_disposition_typo_rejected(tmp_path):
         "    resources:\n"
         "      - name: r\n"
         "        write_disposition: mrge\n"
-        "        endpoint: {path: p}\n" + "silver:\n"
-        "  pipeline_name: s\n"
-        "  type: filesystem_source\n"
-        "  destination: duckdb\n"
-        "  dataset_name: y\n"
-        "  source: {resources: [{name: r, file_glob: 'g/*.parquet'}]}\n"
+        "        endpoint: {path: p}\n" + BRONZE_BLOCK
     )
     r = run_pipeline_file(cfg, tmp_path)
     assert r.returncode != 0
     assert "mrge" in (r.stdout + r.stderr)
 
 
-def _bronze(source: dict) -> dict:
+def _doc(landing_source: dict, bronze_source: dict | None = None) -> dict:
     return {
-        "bronze": {
+        "landing": {
             "pipeline_name": "x",
             "type": "rest_api",
             "dataset_name": "y",
             "destination": "duckdb",
-            "source": {"client": {"base_url": "https://example.test"}, **source},
+            "source": {
+                "client": {"base_url": "https://example.test"},
+                **landing_source,
+            },
         },
-        "silver": {
-            "pipeline_name": "s",
+        "bronze": {
+            "pipeline_name": "b",
             "type": "filesystem_source",
             "dataset_name": "y",
             "destination": "duckdb",
-            "source": {"resources": [{"name": "r", "file_glob": "g/*.parquet"}]},
+            "source": bronze_source
+            or {
+                "resources": [
+                    {
+                        "name": "r",
+                        "file_glob": "g/*.parquet",
+                        "write_disposition": "merge",
+                        "primary_key": ["id"],
+                    }
+                ]
+            },
         },
     }
 
@@ -273,12 +289,12 @@ def _resource(**hints) -> dict:
     ],
     ids=["merge", "replace", "primary-key", "defaults-merge", "defaults-primary-key"],
 )
-def test_bronze_rejects_deduplicating_hints(source, expected):
-    """A `merge` in bronze is not malformed — dlt would accept it and the rows
+def test_landing_rejects_deduplicating_hints(source, expected):
+    """A `merge` in landing is not malformed — dlt would accept it and the rows
     would load. It just stops being a raw tier, so config.py is the only thing
     that can catch it."""
     with pytest.raises(ConfigError, match=expected):
-        parse(_bronze(source), "x.yaml")
+        parse(_doc(source), "x.yaml")
 
 
 @pytest.mark.parametrize(
@@ -290,13 +306,120 @@ def test_bronze_rejects_deduplicating_hints(source, expected):
     ],
     ids=["absent", "explicit", "in-defaults"],
 )
-def test_bronze_accepts_append(source):
-    assert parse(_bronze(source), "x.yaml")
+def test_landing_accepts_append(source):
+    assert parse(_doc(source), "x.yaml")
 
 
-def test_every_shipped_pipeline_is_raw():
-    """The rule and the shipped configs can't drift apart: parse() enforces it,
-    so this failing means a pipeline stopped being bronze."""
+def _bronze_resource(**hints) -> dict:
+    return {"resources": [{"name": "r", "file_glob": "g/*.parquet", **hints}]}
+
+
+@pytest.mark.parametrize(
+    "source, expected",
+    [
+        # replace drops every row earlier runs loaded, and dbt cannot read the
+        # bucket to get them back
+        (
+            _bronze_resource(write_disposition="replace", primary_key=["id"]),
+            "write_disposition",
+        ),
+        # without a key dlt appends: a fresh copy of the source every run
+        (_bronze_resource(write_disposition="merge"), "primary_key"),
+        (_bronze_resource(), "primary_key"),
+    ],
+    ids=["replace", "no-key", "bare"],
+)
+def test_bronze_rejects_history_losing_hints(source, expected):
+    """The mirror of the landing rule: landing may not carry a key, bronze must.
+
+    Both are values dlt accepts and loads without complaint — only config.py
+    can tell that the tier stopped meaning what it says.
+    """
+    with pytest.raises(ConfigError, match=expected):
+        parse(_doc(_resource(), source), "x.yaml")
+
+
+SCD2 = {"disposition": "merge", "strategy": "scd2"}
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        _bronze_resource(write_disposition="merge", primary_key=["id"]),
+        # scd2 keys off merge_key and ignores primary_key, so that counts too
+        _bronze_resource(write_disposition=SCD2, merge_key=["id"]),
+    ],
+    ids=["merge", "scd2"],
+)
+def test_bronze_accepts_keyed_merge(source):
+    assert parse(_doc(_resource(), source), "x.yaml")
+
+
+@pytest.mark.parametrize(
+    "source, expected",
+    [
+        # the dict form has to be unwrapped before the disposition is read
+        (
+            _bronze_resource(
+                write_disposition={"disposition": "replace"}, merge_key=["id"]
+            ),
+            "write_disposition",
+        ),
+        (_bronze_resource(write_disposition=SCD2), "merge_key"),
+    ],
+    ids=["dict-replace", "scd2-without-key"],
+)
+def test_bronze_rejects_history_losing_dict_dispositions(source, expected):
+    with pytest.raises(ConfigError, match=expected):
+        parse(_doc(_resource(), source), "x.yaml")
+
+
+@pytest.mark.parametrize(
+    "disposition",
+    ["mrge", {"disposition": "merge", "strategy": "scd3"}],
+    ids=["string", "strategy"],
+)
+def test_bronze_write_disposition_typo_rejected(disposition):
+    """Widening the field to `TWriteDispositionConfig` must not cost the
+    typo-checking the plain Literal gave — including inside the dict."""
+    source = _bronze_resource(write_disposition=disposition, merge_key=["id"])
+    with pytest.raises(ConfigError, match="write_disposition"):
+        parse(_doc(_resource(), source), "x.yaml")
+
+
+def test_stations_bronze_historises():
+    """The `stations` dimension is scd2, not a plain merge.
+
+    Merging on `station_id` alone would let a renamed or moved station
+    overwrite its own past, so a 2025 trip would join to today's name. Asserted
+    on the schema dlt actually computes, because the hint travels through a
+    TypedDict, `apply_hints`, and dlt's own merge-dict parsing before it means
+    anything — and a silent drop anywhere in that chain looks like a working
+    pipeline.
+    """
+    layers = dict(
+        zip(
+            LAYERS,
+            parse(yaml.safe_load((REPO / "pipelines" / STATIONS).read_text())),
+            strict=True,
+        )
+    )
+    source = SOURCE_TYPES[layers["bronze"]["type"]].build(layers["bronze"]["source"])
+    table = next(iter(source.resources.values())).compute_table_schema()
+
+    assert table["write_disposition"] == "merge"
+    assert table.get("x-merge-strategy") == "scd2"
+    assert table["columns"]["station_id"].get("merge_key")
+    # what makes a version query possible at all
+    assert table["columns"]["_dlt_valid_from"]["x-valid-from"]
+    assert table["columns"]["_dlt_valid_to"]["x-valid-to"]
+    # the GBFS string id is still cast on the way in
+    assert table["columns"]["station_id"]["data_type"] == "bigint"
+
+
+def test_every_shipped_pipeline_is_layered():
+    """The rules and the shipped configs can't drift apart: parse() enforces
+    them, so this failing means a pipeline stopped matching its tier."""
     for path in sorted((REPO / "pipelines").glob("*.yaml")):
         parse(yaml.safe_load(path.read_text()), str(path))
 
@@ -315,9 +438,11 @@ def test_shipped_pipeline_builds(path, monkeypatch):
 
 
 def test_pipeline_loads(tmp_path):
-    """bronze -> bucket -> silver, the whole path the real pipelines take."""
+    """landing -> bucket -> bronze, the whole path the real pipelines take."""
     fixture = REPO / "tests" / "fixtures" / "holidays.yaml"
-    bucket = f"file://{tmp_path / 'bucket'}"
+    # as_uri(), not an f-string: on Windows `file://C:\...` reads as a UNC
+    # network path and fsspec looks for a host called `C:`
+    bucket = (tmp_path / "bucket").as_uri()
     env = {
         "DESTINATION__FILESYSTEM__BUCKET_URL": bucket,
         "SOURCES__FILESYSTEM__BUCKET_URL": bucket,
@@ -327,9 +452,9 @@ def test_pipeline_loads(tmp_path):
     r = run_pipeline_file(fixture, tmp_path, extra_env=env, dlt_destination=None)
     assert r.returncode == 0, r.stdout + r.stderr
 
-    # bronze landed dated parquet, not jsonl
+    # landing wrote dated parquet, not jsonl
     parquet = list((tmp_path / "bucket").rglob("*.parquet"))
-    assert parquet, "bronze wrote no parquet to the bucket"
+    assert parquet, "landing wrote no parquet to the bucket"
     assert parquet[0].parent.name.count("-") == 2, "expected a dated partition"
 
     con = open_db(tmp_path)
@@ -339,7 +464,7 @@ def test_pipeline_loads(tmp_path):
     assert {"date", "local_name"} <= cols
     con.close()  # release the file lock before the next subprocess writes
 
-    # bronze appends a second file; silver merges, so its rows must not double
+    # landing appends a second file; bronze merges, so its rows must not double
     r2 = run_pipeline_file(fixture, tmp_path, extra_env=env, dlt_destination=None)
     assert r2.returncode == 0, r2.stdout + r2.stderr
     assert len(list((tmp_path / "bucket").rglob("*.parquet"))) == len(parquet) + 1
@@ -352,11 +477,11 @@ def test_pipeline_loads(tmp_path):
     assert rows2 == distinct2 == rows
 
 
-def test_dagster_silver_depends_on_bronze():
+def test_dagster_bronze_depends_on_landing():
     """The reason for Dagster: ordering is an edge, not a gap between crons.
 
-    Under the old scheduler silver fired 30 minutes after bronze whether or
-    not bronze succeeded, read a stale bucket, and reported success.
+    Under the old scheduler the second layer fired 30 minutes after the first
+    whether or not it succeeded, read a stale bucket, and reported success.
     """
     import definitions
 
@@ -365,15 +490,15 @@ def test_dagster_silver_depends_on_bronze():
 
     for path in sorted((REPO / "pipelines").glob("*.yaml")):
         source = path.stem
+        landing = {k for k in upstream if k.path[:2] == ["landing", source]}
         bronze = {k for k in upstream if k.path[:2] == ["bronze", source]}
-        silver = {k for k in upstream if k.path[:2] == ["silver", source]}
-        assert bronze and silver, f"{source}: expected both tiers"
+        assert landing and bronze, f"{source}: expected both tiers"
 
-        for key in bronze:
+        for key in landing:
             assert upstream[key] == set(), f"{key} should be a root"
-        for key in silver:
-            # every bronze resource, since silver globs whatever bronze wrote
-            assert upstream[key] == bronze, f"{key} must depend on all of {bronze}"
+        for key in bronze:
+            # every landing resource, since bronze globs whatever landing wrote
+            assert upstream[key] == landing, f"{key} must depend on all of {landing}"
 
 
 def test_dagster_assets_are_per_dlt_resource():
@@ -385,23 +510,23 @@ def test_dagster_assets_are_per_dlt_resource():
         "/".join(k.path)
         for k in defs.get_repository_def().asset_graph.asset_dep_graph["upstream"]
     }
-    # holidays lists a resource per year, so bronze is three assets
+    # holidays lists a resource per year, so landing is three assets
     assert {
-        "bronze/holidays/no_2025",
-        "bronze/holidays/no_2026",
-        "bronze/holidays/no_2027",
+        "landing/holidays/no_2025",
+        "landing/holidays/no_2026",
+        "landing/holidays/no_2027",
     } <= keys
     # trips discovers its months from the bucket listing instead, so one
-    assert {"bronze/bysykkel_trips/trips", "silver/bysykkel_trips/trips"} <= keys
+    assert {"landing/bysykkel_trips/trips", "bronze/bysykkel_trips/trips"} <= keys
 
 
 def test_dagster_one_schedule_per_pipeline_file():
-    """Scheduled per file, not per layer — silver runs by dependency."""
+    """Scheduled per file, not per layer — bronze runs by dependency."""
     import definitions
 
     defs = definitions.build_defs()
     schedules = {s.name: s for s in defs.get_repository_def().schedule_defs}
 
     for path in sorted((REPO / "pipelines").glob("*.yaml")):
-        bronze = parse(yaml.safe_load(path.read_text()), str(path))[0]
-        assert schedules[f"{path.stem}_schedule"].cron_schedule == bronze["schedule"]
+        landing = parse(yaml.safe_load(path.read_text()), str(path))[0]
+        assert schedules[f"{path.stem}_schedule"].cron_schedule == landing["schedule"]

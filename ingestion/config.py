@@ -11,8 +11,8 @@ rather than two. It rejects unknown keys outright, so a file may declare
 exactly `bronze`, and a layer only the fields below: a misspelt `enabld:` is
 an error rather than a setting that silently does nothing.
 
-A file declares both layers: `bronze` lands the API's response in object
-storage as Parquet, `silver` reads it back into Postgres. `parse` returns them
+A file declares both layers: `landing` puts the API's response in object
+storage as Parquet, `bronze` reads it back into Postgres. `parse` returns them
 in run order, and `run.py` runs them in that order so the files exist.
 
 "Source" in this module always means dlt's: the `source:` block handed to a
@@ -33,12 +33,17 @@ from dlt.common.validation import validate_dict
 
 from sources import SOURCE_TYPES
 
-# in run order: bronze writes Parquet to the bucket, silver reads it back
-LAYERS = ("bronze", "silver")
+# in run order: landing writes Parquet to the bucket, bronze reads it back
+LAYERS = ("landing", "bronze")
 
-# only bronze is a faithful copy of the source; silver is where the casting,
-# deduplicating and filtering it forbids is supposed to happen
-RAW_LAYERS = ("bronze",)
+# only landing is a byte-faithful copy of what the source sent
+RAW_LAYERS = ("landing",)
+
+# bronze is landing relocated into Postgres, where dbt can reach it: it may
+# deduplicate a re-fetch, but it may not collapse away a version the source
+# actually changed. Nothing downstream can recover what it drops — dbt cannot
+# read the bucket — so the keys are required rather than optional.
+HISTORIZED_LAYERS = ("bronze",)
 
 
 class ConfigError(Exception):
@@ -65,16 +70,16 @@ class Layer(_LayerRequired, total=False):
     # schedule/enabled drive the Dagster schedule; run.py ignores both. There
     # is one schedule per *file*, on the first layer, and the later layers
     # follow as asset dependencies — so only the first layer may declare them,
-    # which `parse` enforces rather than leaving a silver `schedule:` to look
+    # which `parse` enforces rather than leaving a bronze `schedule:` to look
     # like it does something.
     schedule: str
     enabled: bool
 
 
-# Every silver `file_glob` is written to match this — split them and they
-# drift, and the failure is silver matching nothing. `{table_name}` must lead:
+# Every bronze `file_glob` is written to match this — split them and they
+# drift, and the failure is bronze matching nothing. `{table_name}` must lead:
 # dlt allows only `{schema_name}` before it.
-BRONZE_LAYOUT = "{table_name}/{YYYY}-{MM}-{DD}/{load_id}.{file_id}.{ext}"
+LANDING_LAYOUT = "{table_name}/{YYYY}-{MM}-{DD}/{load_id}.{file_id}.{ext}"
 
 
 def destination_for(layer: Layer):
@@ -82,11 +87,11 @@ def destination_for(layer: Layer):
 
     Here rather than in a caller because both `run.py` and `definitions.py`
     build pipelines, and a layout set in one but not the other would put
-    bronze files where silver's glob cannot see them.
+    landing files where bronze's glob cannot see them.
     """
     name = resolved_destination(layer)
     if name == "filesystem":
-        return dlt.destinations.filesystem(layout=BRONZE_LAYOUT)
+        return dlt.destinations.filesystem(layout=LANDING_LAYOUT)
     return name
 
 
@@ -98,8 +103,8 @@ def resolved_destination(layer: Layer) -> str | None:
 
 
 class PipelineFile(TypedDict):
+    landing: Layer
     bronze: Layer
-    silver: Layer
 
 
 def _check(spec: Any, doc: Any, where: str) -> None:
@@ -142,6 +147,45 @@ def _check_raw(source: dict, where: str) -> None:
             )
 
 
+def _check_historized(source: dict, where: str) -> None:
+    """Reject hints that would let a historized layer lose history.
+
+    The mirror of `_check_raw`: that one forbids a key, this one requires it.
+    `replace` is the dangerous value — dlt accepts it and the load succeeds,
+    it just drops every row from every prior run, and since dbt reads Postgres
+    and the bucket is out of its reach, nothing downstream could rebuild them.
+
+    A missing `primary_key` is the quieter version of the same bug: dlt's
+    default disposition is `append`, so the layer would grow a fresh copy of
+    the source on every run and look like it was working.
+
+    Per resource, with no `resource_defaults` fallback: unlike `rest_api`,
+    `filesystem_source`'s spec has no such block, so there is nowhere else a
+    hint could come from.
+    """
+    for res in source.get("resources", []):
+        if not isinstance(res, dict):
+            continue
+        disposition = res.get("write_disposition")
+        # the scd2 form is a dict, `{disposition: merge, strategy: scd2}`
+        if isinstance(disposition, dict):
+            disposition = disposition.get("disposition")
+        if disposition == "replace":
+            raise ConfigError(
+                f"{where}: {res.get('name')}: write_disposition: 'replace' — a "
+                "historized layer keeps what earlier runs loaded; replace drops "
+                "it, and the bucket is not readable from the warehouse"
+            )
+        # either counts: scd2 keys off `merge_key` and ignores `primary_key`,
+        # a plain merge is the other way round
+        if not (res.get("primary_key") or res.get("merge_key")):
+            raise ConfigError(
+                f"{where}: {res.get('name')}: primary_key or merge_key — one is "
+                "required here: it is what makes a re-fetch idempotent, and "
+                "without either dlt appends the whole source again every run"
+            )
+
+
 def parse(doc: Any, path: str = "<config>") -> list[Layer]:
     """Validate a whole pipeline doc, then return its layers in run order."""
     _check(PipelineFile, doc, path)
@@ -170,6 +214,8 @@ def parse(doc: Any, path: str = "<config>") -> list[Layer]:
         # after _check, which is what establishes these are dicts
         if name in RAW_LAYERS:
             _check_raw(layer["source"], f"{path}: {name}.source")
+        if name in HISTORIZED_LAYERS:
+            _check_historized(layer["source"], f"{path}: {name}.source")
 
     return layers
 

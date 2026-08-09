@@ -1,8 +1,8 @@
 """Runner for config-driven dlt pipelines.
 
-Each pipeline is a YAML file under pipelines/ holding exactly one key,
-`bronze`: the API loaded straight into the warehouse. Pass one or more config
-paths explicitly:
+Each pipeline is a YAML file under pipelines/ holding two keys, `landing` and
+`bronze`: the source landed in object storage, then read back into the
+warehouse. Pass one or more config paths explicitly:
 
     python run.py pipelines/weather.yaml
     python run.py pipelines/weather.yaml pipelines/other.yaml

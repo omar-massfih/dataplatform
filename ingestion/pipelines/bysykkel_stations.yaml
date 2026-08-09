@@ -1,5 +1,5 @@
-bronze:
-  pipeline_name: bysykkel_stations_bronze
+landing:
+  pipeline_name: bysykkel_stations_landing
   type: rest_api
   destination: filesystem
   dataset_name: oslo
@@ -19,8 +19,8 @@ bronze:
           path: station_information.json
           data_selector: data.stations
 
-silver:
-  pipeline_name: bysykkel_stations
+bronze:
+  pipeline_name: bysykkel_stations_bronze
   type: filesystem_source
   destination: postgres
   dataset_name: oslo
@@ -29,7 +29,9 @@ silver:
       - name: stations
         file_glob: "oslo/stations/*/*.parquet"
         table_name: stations
-        write_disposition: merge
-        primary_key: [station_id]
+        write_disposition:
+          disposition: merge
+          strategy: scd2
+        merge_key: [station_id]
         columns:
           station_id: { data_type: bigint }
