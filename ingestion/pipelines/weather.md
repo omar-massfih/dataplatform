@@ -12,9 +12,16 @@ form produces that: param-level `incremental` emits a single bare value,
 it but is a Python callable and cannot live in YAML. Verified by reading the
 query strings dlt emits against a local server — **don't re-derive it**.
 
-**The end date is far out on purpose.** When it passes nothing errors: the
-daily run keeps succeeding against a frozen range and the table silently stops
-advancing.
+**The end date is far out, but not arbitrarily far.** Frost caps on the
+requested *span*, not the rows returned: measured against the real API, every
+end up to `2030-01-01` returns 200 with the same 1663 items, and `2100-01-01`
+returns `403 Too many observations requested`. A distant end looks free — the
+window cannot conjure observations that do not exist yet — and it is not. That
+403 took the weather pipeline down in production once.
+
+When the end date does pass, nothing errors: the daily run keeps succeeding
+against a frozen range and the table silently stops advancing. So it is set
+years out, and inside the cap.
 
 **`timeresolutions` and `levels` are not tuning.** Without them Frost returns
 every sensor at every resolution — one 3-hour window came back as 606
