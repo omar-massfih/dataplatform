@@ -67,11 +67,9 @@ class Layer(_LayerRequired, total=False):
     enabled: bool
 
 
-# Bronze appends, so the bucket accumulates a file per run; dating them lets a
-# retention sweep drop whole days. Every silver `file_glob` is written to match
-# this — split them and they drift, and the failure is silver matching nothing.
-#
-# `{table_name}` must lead: dlt allows only `{schema_name}` before it.
+# Every silver `file_glob` is written to match this — split them and they
+# drift, and the failure is silver matching nothing. `{table_name}` must lead:
+# dlt allows only `{schema_name}` before it.
 BRONZE_LAYOUT = "{table_name}/{YYYY}-{MM}-{DD}/{load_id}.{file_id}.{ext}"
 
 
@@ -84,7 +82,6 @@ def destination_for(layer: Layer):
     """
     name = resolved_destination(layer)
     if name == "filesystem":
-        # bucket_url and credentials still resolve from the environment
         return dlt.destinations.filesystem(layout=BRONZE_LAYOUT)
     return name
 

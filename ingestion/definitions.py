@@ -118,8 +118,7 @@ def build_defs(pipelines_dir: str = PIPELINES_DIR) -> dg.Definitions:
                     name=f"{source}_schedule",
                     job=jobs[-1],
                     cron_schedule=schedule,
-                    # `enabled: false` still ships the schedule but leaves it
-                    # off, so a pipeline is visible before it is live
+                    # `enabled: false` ships the schedule but leaves it off
                     default_status=(
                         dg.DefaultScheduleStatus.RUNNING
                         if head.get("enabled", False)

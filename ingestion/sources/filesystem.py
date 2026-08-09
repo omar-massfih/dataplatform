@@ -22,9 +22,8 @@ from dlt.sources.filesystem import (
     read_parquet,
 )
 
-# `csv` is dlt's duckdb reader, not its pandas one: duckdb was already a
-# dependency for the tests, is far lighter than pandas, and reads straight
-# into arrow. dlt ships no reader for JSON *arrays*, only jsonl.
+# `csv` is dlt's duckdb reader, not its pandas one — read_csv needs pandas.
+# There is no reader for JSON *arrays*, only jsonl.
 READERS = {"parquet": read_parquet, "csv": read_csv_duckdb, "jsonl": read_jsonl}
 
 
@@ -48,11 +47,10 @@ class Resource(_ResourceRequired, total=False):
     primary_key: TColumnNames
     columns: TTableSchemaColumns
     max_table_nesting: int
-    # defaults to the bucket in SOURCES__FILESYSTEM__*; set it to read from a
-    # different one, e.g. a public bucket that is not ours
+    # defaults to SOURCES__FILESYSTEM__*; set it to read a different bucket
     bucket_url: str
-    # dlt requires real GCP/AWS credentials for gs:// and s3:// even when the
-    # bucket is public, so an anonymous fsspec instance is passed instead
+    # exists only because dlt demands real credentials for gs:// and s3://
+    # even when the bucket is public
     anonymous: bool
     reader: str
 
@@ -84,16 +82,14 @@ def _resource(res: dict):
     if bucket := res.get("bucket_url"):
         listing["bucket_url"] = bucket
     if res.get("anonymous"):
-        # an AbstractFileSystem instance bypasses dlt's credential resolution,
-        # which would otherwise demand a service account for a public bucket
         listing["credentials"] = _anonymous_fs(res["bucket_url"])
 
     reader = READERS[res.get("reader", "parquet")]
     resource = (
         filesystem(incremental=incremental("modification_date"), **listing) | reader()
     )
-    # with_name returns a clone; it also renames the parent pipe, which is what
-    # gives each resource its own incremental cursor instead of a shared one
+    # a clone, and it renames the parent pipe — which is what gives each
+    # resource its own incremental cursor
     resource = resource.with_name(res["name"])
     resource.apply_hints(
         table_name=res.get("table_name"),
@@ -108,8 +104,7 @@ def _resource(res: dict):
 
 
 def build(source: dict) -> dlt.sources.DltSource:
-    # the source name becomes part of every asset key dagster-dlt derives, so
-    # it is fixed here rather than left incidental
+    # this name ends up in every asset key dagster-dlt derives
     @dlt.source(name="filesystem_source")
     def _source():
         return [_resource(res) for res in source["resources"]]
