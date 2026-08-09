@@ -13,6 +13,8 @@ dependencies = [
     "dagster-webserver>=1.13",
     "dagster-postgres>=0.29",
     "dagster-dlt>=0.29",
+    "gcsfs>=2024",
+    "duckdb>=1.5.5",
 ]
 
 [dependency-groups]

@@ -1,32 +1,28 @@
 bronze:
   pipeline_name: bysykkel_trips_bronze
-  type: rest_api
+  type: filesystem_source
   destination: filesystem
   dataset_name: oslo
   loader_file_format: parquet
-  schedule: "30 3 2 * *"
+  schedule: "30 3 * * *"
   enabled: true
   source:
-    client:
-      base_url: https://data.urbansharing.com/oslobysykkel.no/trips/v1/
-      paginator: single_page
-    resource_defaults:
-      table_name: trips
-      write_disposition: append
     resources:
-      - name: m_2026_06
-        endpoint: { path: "2026/06.json" }
-      - name: m_2026_07
-        endpoint: { path: "2026/07.json" }
-      - name: m_2026_08
-        endpoint: { path: "2026/08.json" }
+      - name: trips
+        bucket_url: gs://data.urbansharing.com/oslobysykkel.no/trips/v1
+        anonymous: true
+        # bounded on purpose: the bucket lists back to 2019/03, ~11M rows
+        file_glob: "202[5-6]/*.csv"
+        reader: csv
+        table_name: trips
+        write_disposition: append
 
 silver:
   pipeline_name: bysykkel_trips
   type: filesystem_source
   destination: postgres
   dataset_name: oslo
-  schedule: "0 5 2 * *"
+  schedule: "0 4 * * *"
   enabled: true
   source:
     resources:

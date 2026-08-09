@@ -1,44 +1,37 @@
 # bysykkel_trips — why
 
-**Monthly, not nightly.** Each fetch is a whole ~88 MB month file and a
-finished month never changes, so a nightly run re-appended ~1M rows it already
-had — roughly 300M a year. `merge` used to hide that by being idempotent. The
-cost is that current-month trips arrive up to a month late.
+**Months discover themselves.** Bronze reads the publisher's bucket directly
+rather than naming each month:
 
-**Months are listed by hand, but not because they have to be.** A new month
-needs a line added or ingestion quietly stops at the month boundary — the one
-sharp edge in this repo, and an avoidable one.
+    bucket_url: gs://data.urbansharing.com/oslobysykkel.no/trips/v1
+    file_glob: "202[5-6]/*.csv"
 
-The claim that used to sit here — that no index endpoint exists — was wrong.
-The base path does answer the literal string `placeholder`, but that is not
-the index. The host is a **Google Cloud Storage** bucket
-(`x-goog-metageneration`, `server: UploadServer`) and it allows anonymous
-listing:
+The host is Google Cloud Storage and allows anonymous listing, so no
+credential is involved. A new month appears on its own; nothing needs editing
+at the month boundary, which used to be the one sharp edge here.
 
-    https://data.urbansharing.com/?list-type=2&prefix=oslobysykkel.no/trips/v1/
+**The glob is bounded on purpose.** The bucket lists back to `2019/03` — 89
+months, roughly 11M rows. `*/*.csv` would be an unbounded backfill into a
+Postgres that OOM-killed itself loading 400k. Widen the year range
+deliberately, not by accident.
 
-That returns every month, untruncated, back to **2019/03** — 89 of them.
-`gcsfs.GCSFileSystem(token="anon")` lists and stats the same bucket without
-credentials.
+**`.csv`, not `.json`.** Same columns, 8.1 MB against 21.0 MB for the current
+month. dlt also ships no reader for JSON *arrays*, which is what the `.json`
+files are — only newline-delimited `jsonl`. The `csv` reader here is dlt's
+duckdb one, not its pandas one: duckdb was already a dependency and is far
+lighter.
 
-Two things make an automatic version practical:
+**Daily again, not monthly.** A closed month's file never changes while the
+open one is rewritten continuously, so `modification_date` incremental
+re-reads only the current month — about 8 MB, not 264 MB. The monthly schedule
+existed to avoid re-fetching finished months; the incremental does that
+better, so the cadence went back to daily and current-month trips are no
+longer up to a month late.
 
-- there are **`.csv` files beside the `.json`**, same columns, 8.1 MB against
-  21.0 MB for the current month — and dlt ships `read_csv` but no reader for
-  JSON *arrays*, which is what the `.json` files are
-- a closed month's file never changes while the current one is rewritten
-  continuously (`2026/08.csv` was modified an hour before this was written),
-  so `modification_date` incremental would re-read only the open month
-
-So the shape exists:
-
-    filesystem(bucket_url="gs://data.urbansharing.com/oslobysykkel.no/trips/v1",
-               file_glob="202[5-6]/*.csv",
-               incremental=incremental("modification_date")) | read_csv()
-
-It is not built yet, and it needs a floor: 89 months is roughly 11M rows, and
-this Postgres OOM-killed itself loading 400k. Discovery must be bounded by the
-glob, not left as `*/*.csv`.
+**Anonymous access needs an fsspec instance.** dlt demands a real GCP service
+account for a `gs://` bucket even when it is public, so `anonymous: true`
+passes a `gcsfs.GCSFileSystem(token="anon")` as `credentials`, which bypasses
+that resolution.
 
 **Silver's key is composite** — `[started_at, start_station_id,
 end_station_id]` — because the feed carries no trip id. `started_at` is

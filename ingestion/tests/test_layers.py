@@ -355,13 +355,14 @@ def test_dagster_assets_are_per_dlt_resource():
         "/".join(k.path)
         for k in defs.get_repository_def().asset_graph.asset_dep_graph["upstream"]
     }
-    # bysykkel_trips lists three months, so bronze is three assets
+    # holidays lists a resource per year, so bronze is three assets
     assert {
-        "bronze/bysykkel_trips/m_2026_06",
-        "bronze/bysykkel_trips/m_2026_07",
-        "bronze/bysykkel_trips/m_2026_08",
+        "bronze/holidays/no_2025",
+        "bronze/holidays/no_2026",
+        "bronze/holidays/no_2027",
     } <= keys
-    assert "silver/bysykkel_trips/trips" in keys
+    # trips discovers its months from the bucket listing instead, so one
+    assert {"bronze/bysykkel_trips/trips", "silver/bysykkel_trips/trips"} <= keys
 
 
 def test_dagster_one_schedule_per_pipeline_file():
