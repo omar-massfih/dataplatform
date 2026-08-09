@@ -290,7 +290,7 @@ other in view:
 
 | Pipeline | Notes |
 |---|---|
-| `bysykkel_trips` | [`pipelines/bysykkel_trips.md`](pipelines/bysykkel_trips.md) — monthly schedule, months listed by hand |
+| `bysykkel_trips` | [`pipelines/bysykkel_trips.md`](pipelines/bysykkel_trips.md) — monthly schedule, months listed by hand (avoidably) |
 | `bysykkel_stations` | [`pipelines/bysykkel_stations.md`](pipelines/bysykkel_stations.md) — grain per run, `station_id` as string |
 | `weather` | [`pipelines/weather.md`](pipelines/weather.md) — the Frost credential, the hardcoded time window |
 | `holidays` | [`pipelines/holidays.md`](pipelines/holidays.md) — years listed by hand |
