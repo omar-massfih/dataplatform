@@ -4,9 +4,9 @@ version = "0.1.0"
 description = "Config-driven dlt pipelines, orchestrated by Dagster."
 requires-python = ">=3.13"
 dependencies = [
-    # filesystem/parquet: no shipped pipeline uses them now that landing is gone,
-    # but `destination: filesystem` and `loader_file_format: parquet` are still
-    # valid config, so the extras stay until that stops being true
+    # filesystem/parquet: every pipeline's landing layer is
+    # `destination: filesystem` + `loader_file_format: parquet`, and its bronze
+    # layer reads that back through the same filesystem source
     "dlt[postgres,filesystem,parquet]>=1.0",
     "pyyaml>=6",
     "dagster>=1.13",
