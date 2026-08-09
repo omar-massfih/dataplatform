@@ -18,20 +18,16 @@ from dlt.common.schema.typing import (
 from dlt.sources import incremental
 from dlt.sources.filesystem import (
     filesystem,
-    read_csv_duckdb,
+    read_csv,
     read_jsonl,
     read_parquet,
 )
 
-# `csv` is dlt's duckdb reader, not its pandas one — read_csv needs pandas.
-# There is no reader for JSON *arrays*, only jsonl.
 TReader = Literal["parquet", "csv", "jsonl"]
 
-# spelt as a Literal above so `validate_dict` rejects a typo'd `cvs` in the
-# config rather than letting it reach the lookup below as a KeyError
 READERS: dict[TReader, object] = {
     "parquet": read_parquet,
-    "csv": read_csv_duckdb,
+    "csv": read_csv,
     "jsonl": read_jsonl,
 }
 

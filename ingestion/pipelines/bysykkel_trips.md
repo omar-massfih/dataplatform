@@ -18,8 +18,13 @@ deliberately, not by accident.
 **`.csv`, not `.json`.** Same columns, 8.1 MB against 21.0 MB for the current
 month. dlt also ships no reader for JSON *arrays*, which is what the `.json`
 files are — only newline-delimited `jsonl`. The `csv` reader here is dlt's
-duckdb one, not its pandas one: duckdb was already a dependency and is far
-lighter.
+pandas one, which is why pandas is a runtime dependency; it takes
+`**pandas_kwargs`, which the duckdb reader has no equivalent for.
+
+Both readers infer the same dlt column types on this feed — pandas hands back
+`started_at` as an ISO string and duckdb as a `datetime`, but dlt normalises
+either to `timestamp`, so the switch needed no migration of the existing
+table.
 
 **Daily again, not monthly.** A closed month's file never changes while the
 open one is rewritten continuously, so `modification_date` incremental

@@ -14,7 +14,8 @@ dependencies = [
     "dagster-postgres>=0.29",
     "dagster-dlt>=0.29",
     "gcsfs>=2024",
-    "duckdb>=1.5.5",
+    # dlt's read_csv is a thin wrapper over pandas.read_csv
+    "pandas>=2",
 ]
 
 [dependency-groups]
