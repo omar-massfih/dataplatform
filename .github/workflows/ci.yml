@@ -15,6 +15,7 @@ jobs:
           python-version: "3.13"
       - run: uv sync --frozen
       - run: uv run python .github/scripts/check_no_comments.py
+      - run: uv run python .github/scripts/check_broad_except.py
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run pytest
