@@ -6,6 +6,11 @@ repos:
         entry: uv run python .github/scripts/check_no_comments.py
         language: system
         pass_filenames: false
+      - id: check-broad-except
+        name: check-broad-except
+        entry: uv run python .github/scripts/check_broad_except.py
+        language: system
+        pass_filenames: false
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.14.4
     hooks:
