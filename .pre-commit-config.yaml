@@ -1,0 +1,14 @@
+repos:
+  - repo: local
+    hooks:
+      - id: check-no-comments
+        name: check-no-comments
+        entry: uv run python .github/scripts/check_no_comments.py
+        language: system
+        pass_filenames: false
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.14.4
+    hooks:
+      - id: ruff-check
+        args: [--fix]
+      - id: ruff-format
