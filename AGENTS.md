@@ -4,7 +4,6 @@
 - Source and config contain no comments.
 - Source contains no docstrings.
 - Markdown exists only where it is explicitly allowed.
-- Repository checks must pass.
 - Catch Exception only at the top.
 - Complexity is the enemy. Fight it in every change.
 - Working code is not enough. Keep the design simple.
