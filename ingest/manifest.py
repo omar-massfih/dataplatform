@@ -42,7 +42,7 @@ class Source:
         return list(self._keys.get(table, []))
 
 
-def load(path: str) -> Source:
+def load_manifest(path: str) -> Source:
     try:
         with open(path, encoding="utf-8") as handle:
             doc = yaml.safe_load(handle)

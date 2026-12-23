@@ -9,11 +9,10 @@ import pytest
 from dlt.destinations import sqlalchemy
 from moto import mock_aws
 
-from ingest.extract import run as extract
-from ingest.landing.run import run as land
-from ingest.load import LOAD_TIMESTAMP_COLUMN, LoadError
-from ingest.load import run as load_source
-from ingest.manifest import load
+from ingest.extract import extract
+from ingest.landing.land import land
+from ingest.load import LOAD_TIMESTAMP_COLUMN, LoadError, load
+from ingest.manifest import load_manifest
 
 ROWS = [("2026-05-17", "Syttende mai")]
 
@@ -129,10 +128,10 @@ def test_load_merges_extracted_rows(
     tmp_path: Path, holidays_api: str, s3_bucket: None, sqlite_db: Path
 ) -> None:
     name = source_name(tmp_path)
-    source = load(write_manifest(tmp_path, name, holidays_api))
+    source = load_manifest(write_manifest(tmp_path, name, holidays_api))
     land(source)
     extract(source)
-    load_source(source)
+    load(source)
     assert table_rows(sqlite_db, f"{name}_load") == ROWS
     assert all(loaded_stamps(sqlite_db, f"{name}_load"))
     assert table_count(sqlite_db, name) == 1
@@ -142,11 +141,11 @@ def test_two_landings_before_extract_keep_one_loaded_row(
     tmp_path: Path, holidays_api: str, s3_bucket: None, sqlite_db: Path
 ) -> None:
     name = source_name(tmp_path)
-    source = load(write_manifest(tmp_path, name, holidays_api))
+    source = load_manifest(write_manifest(tmp_path, name, holidays_api))
     land(source)
     land(source)
     extract(source)
-    load_source(source)
+    load(source)
     assert table_count(sqlite_db, name) == 2
     assert table_count(sqlite_db, f"{name}_load") == 1
     assert table_rows(sqlite_db, f"{name}_load") == ROWS
@@ -156,13 +155,13 @@ def test_second_extract_keeps_one_loaded_row(
     tmp_path: Path, holidays_api: str, s3_bucket: None, sqlite_db: Path
 ) -> None:
     name = source_name(tmp_path)
-    source = load(write_manifest(tmp_path, name, holidays_api))
+    source = load_manifest(write_manifest(tmp_path, name, holidays_api))
     land(source)
     extract(source)
-    load_source(source)
+    load(source)
     land(source)
     extract(source)
-    load_source(source)
+    load(source)
     assert table_count(sqlite_db, name) == 2
     assert table_count(sqlite_db, f"{name}_load") == 1
     assert table_rows(sqlite_db, f"{name}_load") == ROWS
@@ -172,27 +171,27 @@ def test_missing_credentials_is_a_load_error(
     tmp_path: Path, holidays_api: str, s3_bucket: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("DESTINATION__POSTGRES__CREDENTIALS", raising=False)
-    source = load(write_manifest(tmp_path, source_name(tmp_path), holidays_api))
+    source = load_manifest(write_manifest(tmp_path, source_name(tmp_path), holidays_api))
     land(source)
     with pytest.raises(LoadError, match="DESTINATION__POSTGRES__CREDENTIALS"):
-        load_source(source)
+        load(source)
 
 
 def test_missing_extracted_tables_is_a_load_error(
     tmp_path: Path, holidays_api: str, s3_bucket: None, sqlite_db: Path
 ) -> None:
-    source = load(write_manifest(tmp_path, source_name(tmp_path), holidays_api))
+    source = load_manifest(write_manifest(tmp_path, source_name(tmp_path), holidays_api))
     land(source)
     with pytest.raises(LoadError, match="no extracted tables"):
-        load_source(source)
+        load(source)
 
 
 def test_missing_primary_key_is_a_load_error(
     tmp_path: Path, holidays_api: str, s3_bucket: None, sqlite_db: Path
 ) -> None:
     name = source_name(tmp_path)
-    source = load(write_manifest(tmp_path, name, holidays_api, primary_key=False))
+    source = load_manifest(write_manifest(tmp_path, name, holidays_api, primary_key=False))
     land(source)
     extract(source)
     with pytest.raises(LoadError, match="primary key"):
-        load_source(source)
+        load(source)

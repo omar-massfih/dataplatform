@@ -17,7 +17,7 @@ class ExtractError(Exception):
     pass
 
 
-def run(source: Source) -> None:
+def extract(source: Source) -> None:
     credentials = os.environ.get(_CREDENTIALS, "").strip()
     if not credentials:
         raise ExtractError(f"expected {_CREDENTIALS}")

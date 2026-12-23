@@ -43,7 +43,7 @@ def test_nested_empty_init_is_forbidden(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     "text",
     [
-        "from ingest.manifest import load\n",
+        "from ingest.manifest import load_manifest\n",
         "VALUE = 1\n",
     ],
 )

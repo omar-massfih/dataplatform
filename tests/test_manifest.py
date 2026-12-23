@@ -5,7 +5,7 @@ from threading import Thread
 
 import pytest
 
-from ingest.manifest import ManifestError, load
+from ingest.manifest import ManifestError, load_manifest
 
 VALID = """
 apiVersion: ingest.dataplatform/v1
@@ -28,8 +28,8 @@ def write_manifest(tmp_path: Path, text: str) -> str:
     return str(path)
 
 
-def test_load_returns_a_source(tmp_path: Path) -> None:
-    source = load(write_manifest(tmp_path, VALID))
+def test_load_manifest_returns_a_source(tmp_path: Path) -> None:
+    source = load_manifest(write_manifest(tmp_path, VALID))
     assert source.name == "holidays"
 
 
@@ -38,26 +38,26 @@ def test_key_reads_resource_primary_key(tmp_path: Path) -> None:
         "        path: PublicHolidays/2026/NO\n",
         "        path: PublicHolidays/2026/NO\n      primary_key: [date, local_name]\n",
     )
-    source = load(write_manifest(tmp_path, text))
+    source = load_manifest(write_manifest(tmp_path, text))
     assert source.key("public_holidays") == ["date", "local_name"]
 
 
 def test_missing_file_is_a_manifest_error(tmp_path: Path) -> None:
     path = str(tmp_path / "missing.yaml")
     with pytest.raises(ManifestError, match="missing.yaml"):
-        load(path)
+        load_manifest(path)
 
 
 def test_invalid_yaml_is_a_manifest_error(tmp_path: Path) -> None:
     path = write_manifest(tmp_path, "kind: [unterminated\n")
     with pytest.raises(ManifestError):
-        load(path)
+        load_manifest(path)
 
 
 def test_non_mapping_is_a_manifest_error(tmp_path: Path) -> None:
     path = write_manifest(tmp_path, "- holidays\n")
     with pytest.raises(ManifestError):
-        load(path)
+        load_manifest(path)
 
 
 @pytest.mark.parametrize(
@@ -83,7 +83,7 @@ def test_non_mapping_is_a_manifest_error(tmp_path: Path) -> None:
 )
 def test_missing_required_fields_are_manifest_errors(tmp_path: Path, text: str) -> None:
     with pytest.raises(ManifestError):
-        load(write_manifest(tmp_path, text))
+        load_manifest(write_manifest(tmp_path, text))
 
 
 @pytest.mark.parametrize(
@@ -97,7 +97,7 @@ def test_missing_required_fields_are_manifest_errors(tmp_path: Path, text: str) 
 )
 def test_unknown_keys_are_manifest_errors(tmp_path: Path, text: str) -> None:
     with pytest.raises(ManifestError):
-        load(write_manifest(tmp_path, text))
+        load_manifest(write_manifest(tmp_path, text))
 
 
 def test_dlt_resource_hints_in_spec_are_accepted(tmp_path: Path) -> None:
@@ -107,7 +107,7 @@ def test_dlt_resource_hints_in_spec_are_accepted(tmp_path: Path) -> None:
         "      write_disposition: append\n"
         "      primary_key: [date]\n",
     )
-    source = load(write_manifest(tmp_path, text))
+    source = load_manifest(write_manifest(tmp_path, text))
     assert source.name == "holidays"
 
 
@@ -128,7 +128,7 @@ def test_dlt_resource_hints_in_spec_are_accepted(tmp_path: Path) -> None:
 )
 def test_invalid_field_values_are_manifest_errors(tmp_path: Path, text: str) -> None:
     with pytest.raises(ManifestError):
-        load(write_manifest(tmp_path, text))
+        load_manifest(write_manifest(tmp_path, text))
 
 
 def serve(handler: type[BaseHTTPRequestHandler]) -> Iterator[str]:
@@ -176,7 +176,7 @@ def missing_api() -> Iterator[str]:
 
 def test_records_yields_table_rows(tmp_path: Path, holidays_api: str) -> None:
     text = VALID.replace("https://date.nager.at/api/v3/", holidays_api)
-    source = load(write_manifest(tmp_path, text))
+    source = load_manifest(write_manifest(tmp_path, text))
     assert list(source.records()) == [
         ("public_holidays", [{"date": "2026-05-17", "localName": "Syttende mai"}])
     ]
@@ -202,7 +202,7 @@ spec:
       endpoint:
         path: PublicHolidays/2027/NO
 """
-    source = load(write_manifest(tmp_path, text))
+    source = load_manifest(write_manifest(tmp_path, text))
     rows = [{"date": "2026-05-17", "localName": "Syttende mai"}]
     assert list(source.records()) == [
         ("public_holidays", rows),
@@ -212,6 +212,6 @@ spec:
 
 def test_records_fetch_failure_is_a_manifest_error(tmp_path: Path, missing_api: str) -> None:
     text = VALID.replace("https://date.nager.at/api/v3/", missing_api)
-    source = load(write_manifest(tmp_path, text))
+    source = load_manifest(write_manifest(tmp_path, text))
     with pytest.raises(ManifestError):
         list(source.records())

@@ -44,10 +44,10 @@ def test_private_import_is_forbidden(tmp_path: Path, text: str) -> None:
     "text",
     [
         "from __future__ import annotations\n",
-        "from ingest.manifest import ManifestError, Source, load\n",
+        "from ingest.manifest import ManifestError, Source, load_manifest\n",
         "import ingest.manifest\n",
-        "from ingest.manifest import load as load_manifest\n",
-        "from .manifest import load\n",
+        "from ingest.manifest import load_manifest as read_manifest\n",
+        "from .manifest import load_manifest\n",
         "from ingest.manifest import *\n",
     ],
 )
