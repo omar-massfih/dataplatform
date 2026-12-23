@@ -7,10 +7,10 @@ from pathlib import Path
 from threading import Thread
 
 import boto3
-import pyarrow.parquet as pq
 import pytest
 from dlt.destinations import sqlalchemy
 from moto import mock_aws
+from pyarrow.parquet import read_table
 
 from ingest.bucket import BucketError, open_bucket
 from ingest.extract import ExtractError
@@ -126,7 +126,7 @@ def source_name(tmp_path: Path, prefix: str) -> str:
 
 
 def read_rows(key: str) -> list[dict]:
-    table = pq.read_table(BytesIO(open_bucket().read(key)))
+    table = read_table(BytesIO(open_bucket().read(key)))
     return table.to_pylist()
 
 

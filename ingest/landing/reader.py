@@ -2,7 +2,7 @@ from datetime import datetime
 from io import BytesIO
 from typing import NamedTuple
 
-import pyarrow.parquet as pq
+from pyarrow.parquet import read_table
 
 from ingest.bucket import Bucket, open_bucket
 
@@ -35,7 +35,7 @@ def read_file(key: str) -> LandedFile:
 
 
 def _file(bucket: Bucket, key: str, table: str, modified_at: datetime) -> LandedFile:
-    parquet = pq.read_table(BytesIO(bucket.read(key)))
+    parquet = read_table(BytesIO(bucket.read(key)))
     return LandedFile(key, table, modified_at, parquet.to_pylist())
 
 

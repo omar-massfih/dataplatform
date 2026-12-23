@@ -18,6 +18,7 @@ jobs:
       - run: uv run python .github/scripts/check_broad_except.py
       - run: uv run python .github/scripts/check_test_config.py
       - run: uv run python .github/scripts/check_private_imports.py
+      - run: uv run python .github/scripts/check_import_aliases.py
       - run: uv run python .github/scripts/check_empty_init.py
       - run: uv run ruff check .
       - run: uv run ruff format --check .

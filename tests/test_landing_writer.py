@@ -3,9 +3,9 @@ from io import BytesIO
 from zoneinfo import ZoneInfo
 
 import boto3
-import pyarrow.parquet as pq
 import pytest
 from moto import mock_aws
+from pyarrow.parquet import read_table
 
 from ingest.bucket import open_bucket
 from ingest.landing.writer import Writer
@@ -28,7 +28,7 @@ def s3_bucket(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def read_rows(key: str) -> list[dict]:
-    table = pq.read_table(BytesIO(open_bucket().read(key)))
+    table = read_table(BytesIO(open_bucket().read(key)))
     return table.to_pylist()
 
 
@@ -45,7 +45,7 @@ def test_write_lands_parquet_under_the_source_table_and_date(s3_bucket: None) ->
 
 def test_write_adds_no_columns(s3_bucket: None) -> None:
     key = Writer(open_bucket(), "holidays").write("public_holidays", ROWS)
-    table = pq.read_table(BytesIO(open_bucket().read(key)))
+    table = read_table(BytesIO(open_bucket().read(key)))
     assert table.column_names == ["date", "local_name"]
 
 
