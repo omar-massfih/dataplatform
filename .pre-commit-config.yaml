@@ -21,9 +21,19 @@ repos:
         entry: uv run python .github/scripts/check_private_imports.py
         language: system
         pass_filenames: false
+      - id: check-allowed-imports
+        name: check-allowed-imports
+        entry: uv run python .github/scripts/check_allowed_imports.py
+        language: system
+        pass_filenames: false
       - id: check-import-aliases
         name: check-import-aliases
         entry: uv run python .github/scripts/check_import_aliases.py
+        language: system
+        pass_filenames: false
+      - id: check-any
+        name: check-any
+        entry: uv run python .github/scripts/check_any.py
         language: system
         pass_filenames: false
       - id: check-unused-methods
@@ -34,6 +44,11 @@ repos:
       - id: check-empty-init
         name: check-empty-init
         entry: uv run python .github/scripts/check_empty_init.py
+        language: system
+        pass_filenames: false
+      - id: ty
+        name: ty
+        entry: uv run ty check
         language: system
         pass_filenames: false
   - repo: https://github.com/astral-sh/ruff-pre-commit
