@@ -116,8 +116,7 @@ def sqlite_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     def destination(credentials: str) -> object:
         return sqlalchemy("sqlite:///" + path.as_posix())
 
-    monkeypatch.setattr("ingest.extract.postgres", destination)
-    monkeypatch.setattr("ingest.load.postgres", destination)
+    monkeypatch.setattr("ingest.warehouse.postgres", destination)
     return path
 
 
