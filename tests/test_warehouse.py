@@ -8,7 +8,7 @@ def test_write_without_credentials_is_a_warehouse_error(
 ) -> None:
     monkeypatch.delenv("DESTINATION__POSTGRES__CREDENTIALS", raising=False)
     with pytest.raises(WarehouseError, match="DESTINATION__POSTGRES__CREDENTIALS"):
-        write("holidays_extract", "holidays", [])
+        write("holidays_load", "holidays", [])
 
 
 def test_read_without_credentials_is_a_warehouse_error(
@@ -16,4 +16,4 @@ def test_read_without_credentials_is_a_warehouse_error(
 ) -> None:
     monkeypatch.delenv("DESTINATION__POSTGRES__CREDENTIALS", raising=False)
     with pytest.raises(WarehouseError, match="DESTINATION__POSTGRES__CREDENTIALS"):
-        read("holidays_extract", "holidays")
+        read("holidays_load", "holidays")
