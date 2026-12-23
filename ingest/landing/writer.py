@@ -3,8 +3,8 @@ from datetime import datetime
 from io import BytesIO
 from zoneinfo import ZoneInfo
 
-import pyarrow as pa
-import pyarrow.parquet as pq
+from pyarrow import Table
+from pyarrow.parquet import write_table
 
 from ingest.bucket import Bucket
 
@@ -25,6 +25,6 @@ class Writer:
 
 def _parquet(rows: list[dict]) -> bytes:
     buffer = BytesIO()
-    pq.write_table(pa.Table.from_pylist(rows), buffer)
+    write_table(Table.from_pylist(rows), buffer)
 
     return buffer.getvalue()
