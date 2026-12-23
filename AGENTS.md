@@ -14,4 +14,5 @@
 - Define errors and special cases out of existence.
 - Design it twice. Keep the simpler design.
 - Write for the reader. Choose precise names.
+- Name modules and functions after the work they do.
 - Be consistent with names, style, and patterns.
