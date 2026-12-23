@@ -2,7 +2,7 @@ import boto3
 import pytest
 from moto import mock_aws
 
-from ingest.bucket import BucketError
+from ingest.bucket import BucketError, Listed
 from ingest.bucket import open as open_bucket
 
 
@@ -32,6 +32,23 @@ def test_glob_returns_keys(s3_bucket: None) -> None:
         "holidays/public_holidays/a.bin",
         "holidays/public_holidays/b.bin",
     ]
+
+
+def test_listed_returns_keys_and_modification_times(s3_bucket: None) -> None:
+    bucket = open_bucket()
+    bucket.write("holidays/public_holidays/a.bin", b"a")
+    bucket.write("holidays/public_holidays/b.bin", b"b")
+    bucket.write("other/table/c.bin", b"c")
+    listed = bucket.listed("holidays/public_holidays/*.bin")
+    assert [item.key for item in listed] == [
+        "holidays/public_holidays/a.bin",
+        "holidays/public_holidays/b.bin",
+    ]
+    assert all(isinstance(item, Listed) and item.modified_at.tzinfo is not None for item in listed)
+
+
+def test_listed_missing_pattern_is_empty(s3_bucket: None) -> None:
+    assert open_bucket().listed("missing/*.bin") == []
 
 
 def test_glob_missing_pattern_is_empty(s3_bucket: None) -> None:
