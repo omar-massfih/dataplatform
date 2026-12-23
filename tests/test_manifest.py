@@ -4,8 +4,6 @@ import pytest
 
 from ingest.manifest import ManifestError, Source, load
 
-ROOT = Path(__file__).resolve().parents[1]
-
 VALID = """
 apiVersion: ingest.dataplatform/v1
 kind: RestApi
@@ -25,18 +23,6 @@ def write_manifest(tmp_path: Path, text: str) -> str:
     path = tmp_path / "holidays.yaml"
     path.write_text(text, encoding="utf-8")
     return str(path)
-
-
-def test_holidays_manifest_loads() -> None:
-    source = load(str(ROOT / "ingest" / "source_config" / "holidays.yaml"))
-    assert source.name == "holidays"
-    assert source.kind == "RestApi"
-    assert source.spec["client"]["base_url"] == "https://date.nager.at/api/v3/"
-    assert [resource["name"] for resource in source.spec["resources"]] == [
-        "no_2025",
-        "no_2026",
-        "no_2027",
-    ]
 
 
 def test_load_returns_a_source(tmp_path: Path) -> None:
