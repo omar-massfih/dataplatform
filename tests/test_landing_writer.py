@@ -1,4 +1,6 @@
+from datetime import datetime
 from io import BytesIO
+from zoneinfo import ZoneInfo
 
 import boto3
 import pyarrow.parquet as pq
@@ -33,9 +35,10 @@ def read_rows(key: str) -> list[dict]:
 def test_write_lands_parquet_under_the_source_table_and_date(s3_bucket: None) -> None:
     key = Writer(open_bucket(), "holidays").write("public_holidays", ROWS)
     source, table, day, name = key.split("/")
+    oslo_today = datetime.now(ZoneInfo("Europe/Oslo")).strftime("%Y-%m-%d")
     assert source == "holidays"
     assert table == "public_holidays"
-    assert len(day) == 10
+    assert day == oslo_today
     assert name.endswith(".parquet")
     assert read_rows(key) == ROWS
 
