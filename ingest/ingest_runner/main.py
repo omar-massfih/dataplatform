@@ -1,7 +1,8 @@
 import sys
 import traceback
 
-from ingest.landing.run import run
+from ingest.extract import run as extract
+from ingest.landing.run import run as land
 from ingest.manifest import ManifestError, load
 
 
@@ -11,7 +12,9 @@ def main() -> None:
         raise ManifestError("expected a manifest path")
 
     for path in args:
-        run(load(path))
+        source = load(path)
+        land(source)
+        extract(source)
 
 
 if __name__ == "__main__":
