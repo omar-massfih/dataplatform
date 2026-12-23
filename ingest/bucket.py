@@ -66,7 +66,7 @@ class Bucket:
         return sorted(items)
 
 
-def open() -> Bucket:
+def open_bucket() -> Bucket:
     url = os.environ.get(_BUCKET_URL, "").strip()
     if not url:
         raise BucketError(f"expected {_BUCKET_URL}")
