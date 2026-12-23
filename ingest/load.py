@@ -3,58 +3,67 @@ from zoneinfo import ZoneInfo
 
 import dlt
 
-from ingest.extract import EXTRACT_TIMESTAMP_COLUMN, ExtractError, extracted_tables
+from ingest.landing.reader import LandedFile, landed_files, read_file
 from ingest.manifest import Source
-from ingest.warehouse import WarehouseError, write
+from ingest.warehouse import WarehouseError, read, write
 
-LOAD_TIMESTAMP_COLUMN = "loaded_at"
-_PIPELINE_SUFFIX = "_load"
+EXTRACT_TIMESTAMP_COLUMN = "extracted_at"
+_PIPELINE_SUFFIX = "_extract"
 
 
-class LoadError(Exception):
+class ExtractError(Exception):
     pass
 
 
-def load(source: Source) -> None:
+def extract(source: Source) -> None:
+    files = landed_files(source.name)
+    if not files:
+        raise ExtractError(f"{source.name}: no landed files")
+
+    extracted_at = datetime.now(ZoneInfo("Europe/Oslo"))
+
     try:
-        extracted = extracted_tables(source)
-        loaded_at = datetime.now(ZoneInfo("Europe/Oslo"))
-        resources = _resources(source, extracted, loaded_at)
-        name = f"{source.name}{_PIPELINE_SUFFIX}"
-        write(name, name, resources)
-    except ExtractError as err:
-        raise LoadError(f"{source.name}: {err}") from err
+        write(f"{source.name}{_PIPELINE_SUFFIX}", source.name, _rows(files, extracted_at))
     except WarehouseError as err:
-        raise LoadError(f"{source.name}: {err}") from err
+        raise ExtractError(f"{source.name}: {err}") from err
 
 
-def _resources(
-    source: Source, extracted: dict[str, list[dict]], loaded_at: datetime
-) -> list[object]:
-    if not extracted:
-        raise LoadError(f"{source.name}: no extracted tables")
+def extracted_tables(source: Source) -> dict[str, list[dict]]:
+    try:
+        extracted = read(f"{source.name}{_PIPELINE_SUFFIX}", source.name)
+    except WarehouseError as err:
+        raise ExtractError(f"{source.name}: {err}") from err
 
-    resources: list[object] = []
     for name, rows in extracted.items():
-        primary_key = source.key(name)
-        if not primary_key:
-            raise LoadError(f"{source.name}: {name}: expected a primary key")
-        resources.append(_resource(name, _stamp(rows, loaded_at), primary_key))
-    return resources
+        if rows and EXTRACT_TIMESTAMP_COLUMN not in rows[0]:
+            raise ExtractError(f"{name}: expected {EXTRACT_TIMESTAMP_COLUMN}")
+
+    return extracted
 
 
-def _stamp(rows: list[dict], loaded_at: datetime) -> list[dict]:
-    return [{**row, LOAD_TIMESTAMP_COLUMN: loaded_at} for row in rows]
-
-
-def _resource(name: str, rows: list[dict], primary_key: list[str]) -> object:
+def _rows(files: list[LandedFile], extracted_at: datetime) -> object:
     @dlt.resource(
-        name=name,
-        write_disposition="merge",
-        primary_key=primary_key,
-        columns={EXTRACT_TIMESTAMP_COLUMN: {"dedup_sort": "desc"}},
+        name="landed_files",
+        primary_key="key",
+        incremental=dlt.sources.incremental("modified_at"),
     )
-    def loaded() -> object:
-        yield rows
+    def landed_files() -> object:
+        for landed_file in files:
+            yield {
+                "key": landed_file.key,
+                "table": landed_file.table,
+                "modified_at": landed_file.modified_at,
+            }
 
-    return loaded()
+    @dlt.transformer(data_from=landed_files, name="rows", write_disposition="append")
+    def rows(item: dict) -> object:
+        landed_file = read_file(item["key"])
+
+        for row in _stamp(landed_file.rows, extracted_at):
+            yield dlt.mark.with_table_name(row, landed_file.table)
+
+    return rows()
+
+
+def _stamp(rows: list[dict], extracted_at: datetime) -> list[dict]:
+    return [{**row, EXTRACT_TIMESTAMP_COLUMN: extracted_at} for row in rows]
