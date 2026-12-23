@@ -9,8 +9,7 @@ import pyarrow.parquet as pq
 import pytest
 from moto import mock_aws
 
-from ingest.bucket import BucketError
-from ingest.bucket import open as open_bucket
+from ingest.bucket import BucketError, open_bucket
 from ingest.landing.land import land
 from ingest.manifest import ManifestError, load_manifest
 

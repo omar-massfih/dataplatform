@@ -4,8 +4,7 @@ from typing import NamedTuple
 
 import pyarrow.parquet as pq
 
-from ingest.bucket import Bucket
-from ingest.bucket import open as open_bucket
+from ingest.bucket import Bucket, open_bucket
 
 
 class ReadError(Exception):
@@ -24,16 +23,6 @@ def landed_files(source: str) -> list[LandedFile]:
         LandedFile(item.key, _table(item.key), item.modified_at, [])
         for item in open_bucket().listed(f"{source}/*/*/*.parquet")
     ]
-
-
-def read(source: str) -> list[LandedFile]:
-    bucket = open_bucket()
-    files: list[LandedFile] = []
-
-    for item in landed_files(source):
-        files.append(_file(bucket, item.key, item.table, item.modified_at))
-
-    return files
 
 
 def read_file(key: str) -> LandedFile:

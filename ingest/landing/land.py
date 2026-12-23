@@ -1,4 +1,4 @@
-from ingest.bucket import open as open_bucket
+from ingest.bucket import open_bucket
 from ingest.landing.writer import Writer
 from ingest.manifest import Source
 
