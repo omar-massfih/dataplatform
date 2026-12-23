@@ -92,13 +92,13 @@ def s3_bucket(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("AWS_ACCESS_KEY_ID", "testing")
     monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "testing")
     monkeypatch.setenv("AWS_DEFAULT_REGION", "us-east-1")
-    monkeypatch.setenv("DESTINATION__FILESYSTEM__BUCKET_URL", "s3://ingest-landing")
+    monkeypatch.setenv("DESTINATION__FILESYSTEM__BUCKET_URL", "s3://ingest")
     with mock_aws():
-        boto3.client("s3", region_name="us-east-1").create_bucket(Bucket="ingest-landing")
+        boto3.client("s3", region_name="us-east-1").create_bucket(Bucket="ingest")
         yield
 
 
-def landed_keys() -> list[str]:
+def raw_keys() -> list[str]:
     return open_bucket().glob("holidays/public_holidays/*/*.parquet")
 
 
@@ -109,7 +109,7 @@ def read_rows(key: str) -> list[dict]:
 
 def test_extracts_records_as_parquet(tmp_path: Path, holidays_api: str, s3_bucket: None) -> None:
     extract(load_manifest(write_manifest(tmp_path, manifest(holidays_api))))
-    keys = landed_keys()
+    keys = raw_keys()
     assert len(keys) == 2
     assert read_rows(keys[0]) == ROWS
     assert read_rows(keys[1]) == ROWS
@@ -120,9 +120,9 @@ def test_second_extract_appends_new_files(
 ) -> None:
     source = load_manifest(write_manifest(tmp_path, manifest(holidays_api)))
     extract(source)
-    first = landed_keys()
+    first = raw_keys()
     extract(source)
-    keys = landed_keys()
+    keys = raw_keys()
     assert len(first) == 2
     assert len(keys) == 4
     assert set(first) < set(keys)
@@ -134,7 +134,7 @@ def test_fetch_failure_is_a_manifest_error(
     source = load_manifest(write_manifest(tmp_path, manifest(missing_api)))
     with pytest.raises(ManifestError):
         extract(source)
-    assert landed_keys() == []
+    assert raw_keys() == []
 
 
 def test_missing_bucket_url_is_a_bucket_error(

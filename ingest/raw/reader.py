@@ -4,39 +4,35 @@ from typing import NamedTuple
 
 from pyarrow.parquet import read_table
 
-from ingest.bucket import Bucket, open_bucket
+from ingest.bucket import open_bucket
 
 
 class ReadError(Exception):
     pass
 
 
-class LandedFile(NamedTuple):
+class RawFile(NamedTuple):
     key: str
     table: str
     modified_at: datetime
     rows: list[dict]
 
 
-def landed_files(source: str) -> list[LandedFile]:
+def raw_files(source: str) -> list[RawFile]:
     return [
-        LandedFile(item.key, _table(item.key), item.modified_at, [])
+        RawFile(item.key, _table(item.key), item.modified_at, [])
         for item in open_bucket().listed(f"{source}/*/*/*.parquet")
     ]
 
 
-def read_file(key: str) -> LandedFile:
+def read_raw_file(key: str) -> RawFile:
     bucket = open_bucket()
     modified = {item.key: item.modified_at for item in bucket.listed(key)}
     if key not in modified:
         raise ReadError(f"{key}: expected source/table/date/file.parquet")
 
-    return _file(bucket, key, _table(key), modified[key])
-
-
-def _file(bucket: Bucket, key: str, table: str, modified_at: datetime) -> LandedFile:
-    parquet = read_table(BytesIO(bucket.read(key)))
-    return LandedFile(key, table, modified_at, parquet.to_pylist())
+    table_data = read_table(BytesIO(bucket.read(key)))
+    return RawFile(key, _table(key), modified[key], table_data.to_pylist())
 
 
 def _table(key: str) -> str:

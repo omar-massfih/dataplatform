@@ -3,8 +3,8 @@ from zoneinfo import ZoneInfo
 
 import dlt
 
-from ingest.landing.reader import LandedFile, landed_files, read_file
 from ingest.manifest import Source
+from ingest.raw.reader import RawFile, raw_files, read_raw_file
 from ingest.warehouse import WarehouseError, read, write
 
 LOAD_TIMESTAMP_COLUMN = "loaded_at"
@@ -16,9 +16,9 @@ class LoadError(Exception):
 
 
 def load(source: Source) -> None:
-    files = landed_files(source.name)
+    files = raw_files(source.name)
     if not files:
-        raise LoadError(f"{source.name}: no landed files")
+        raise LoadError(f"{source.name}: no raw files")
 
     loaded_at = datetime.now(ZoneInfo("Europe/Oslo"))
 
@@ -41,26 +41,26 @@ def loaded_tables(source: Source) -> dict[str, list[dict]]:
     return loaded
 
 
-def _rows(files: list[LandedFile], loaded_at: datetime) -> object:
+def _rows(files: list[RawFile], loaded_at: datetime) -> object:
     @dlt.resource(
-        name="landed_files",
+        name="raw_files",
         primary_key="key",
         incremental=dlt.sources.incremental("modified_at"),
     )
-    def landed_files() -> object:
-        for landed_file in files:
+    def raw_files() -> object:
+        for raw_file in files:
             yield {
-                "key": landed_file.key,
-                "table": landed_file.table,
-                "modified_at": landed_file.modified_at,
+                "key": raw_file.key,
+                "table": raw_file.table,
+                "modified_at": raw_file.modified_at,
             }
 
-    @dlt.transformer(data_from=landed_files, name="rows", write_disposition="append")
+    @dlt.transformer(data_from=raw_files, name="rows", write_disposition="append")
     def rows(item: dict) -> object:
-        landed_file = read_file(item["key"])
+        raw_file = read_raw_file(item["key"])
 
-        for row in _stamp(landed_file.rows, loaded_at):
-            yield dlt.mark.with_table_name(row, landed_file.table)
+        for row in _stamp(raw_file.rows, loaded_at):
+            yield dlt.mark.with_table_name(row, raw_file.table)
 
     return rows()
 

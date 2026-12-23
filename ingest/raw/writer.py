@@ -6,21 +6,16 @@ from zoneinfo import ZoneInfo
 from pyarrow import Table
 from pyarrow.parquet import write_table
 
-from ingest.bucket import Bucket
+from ingest.bucket import open_bucket
 
 
-class Writer:
-    def __init__(self, bucket: Bucket, source: str) -> None:
-        self._bucket = bucket
-        self._source = source
+def write_raw_file(source: str, table: str, rows: list[dict]) -> str:
+    now = datetime.now(ZoneInfo("Europe/Oslo"))
+    name = f"{now:%Y%m%dT%H%M%S}.{uuid.uuid4().hex[:8]}"
+    key = f"{source}/{table}/{now:%Y-%m-%d}/{name}.parquet"
 
-    def write(self, table: str, rows: list[dict]) -> str:
-        now = datetime.now(ZoneInfo("Europe/Oslo"))
-        name = f"{now:%Y%m%dT%H%M%S}.{uuid.uuid4().hex[:8]}"
-        key = f"{self._source}/{table}/{now:%Y-%m-%d}/{name}.parquet"
-
-        self._bucket.write(key, _parquet(rows))
-        return key
+    open_bucket().write(key, _parquet(rows))
+    return key
 
 
 def _parquet(rows: list[dict]) -> bytes:
