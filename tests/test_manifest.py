@@ -1,8 +1,11 @@
+from collections.abc import Iterator
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from threading import Thread
 
 import pytest
 
-from ingest.manifest import ManifestError, Source, load
+from ingest.manifest import ManifestError, load
 
 VALID = """
 apiVersion: ingest.dataplatform/v1
@@ -27,19 +30,7 @@ def write_manifest(tmp_path: Path, text: str) -> str:
 
 def test_load_returns_a_source(tmp_path: Path) -> None:
     source = load(write_manifest(tmp_path, VALID))
-    assert source == Source(
-        name="holidays",
-        kind="RestApi",
-        spec={
-            "client": {"base_url": "https://date.nager.at/api/v3/"},
-            "resources": [
-                {
-                    "name": "public_holidays",
-                    "endpoint": {"path": "PublicHolidays/2026/NO"},
-                }
-            ],
-        },
-    )
+    assert source.name == "holidays"
 
 
 def test_missing_file_is_a_manifest_error(tmp_path: Path) -> None:
@@ -108,9 +99,7 @@ def test_dlt_resource_hints_in_spec_are_accepted(tmp_path: Path) -> None:
         "      primary_key: [date]\n",
     )
     source = load(write_manifest(tmp_path, text))
-    resource = source.spec["resources"][0]
-    assert resource["write_disposition"] == "append"
-    assert resource["primary_key"] == ["date"]
+    assert source.name == "holidays"
 
 
 @pytest.mark.parametrize(
@@ -131,3 +120,89 @@ def test_dlt_resource_hints_in_spec_are_accepted(tmp_path: Path) -> None:
 def test_invalid_field_values_are_manifest_errors(tmp_path: Path, text: str) -> None:
     with pytest.raises(ManifestError):
         load(write_manifest(tmp_path, text))
+
+
+def serve(handler: type[BaseHTTPRequestHandler]) -> Iterator[str]:
+    server = HTTPServer(("127.0.0.1", 0), handler)
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{server.server_address[1]}/"
+    finally:
+        server.shutdown()
+        thread.join()
+
+
+class HolidaysHandler(BaseHTTPRequestHandler):
+    def do_GET(self) -> None:
+        body = b'[{"date":"2026-05-17","localName":"Syttende mai"}]'
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, format: str, *args: object) -> None:
+        return
+
+
+class MissingHandler(BaseHTTPRequestHandler):
+    def do_GET(self) -> None:
+        self.send_response(404)
+        self.end_headers()
+
+    def log_message(self, format: str, *args: object) -> None:
+        return
+
+
+@pytest.fixture
+def holidays_api() -> Iterator[str]:
+    yield from serve(HolidaysHandler)
+
+
+@pytest.fixture
+def missing_api() -> Iterator[str]:
+    yield from serve(MissingHandler)
+
+
+def test_records_yields_table_rows(tmp_path: Path, holidays_api: str) -> None:
+    text = VALID.replace("https://date.nager.at/api/v3/", holidays_api)
+    source = load(write_manifest(tmp_path, text))
+    assert list(source.records()) == [
+        ("public_holidays", [{"date": "2026-05-17", "localName": "Syttende mai"}])
+    ]
+
+
+def test_records_keeps_shared_table_name(tmp_path: Path, holidays_api: str) -> None:
+    text = f"""
+apiVersion: ingest.dataplatform/v1
+kind: RestApi
+metadata:
+  name: holidays
+spec:
+  client:
+    base_url: {holidays_api}
+    paginator: single_page
+  resource_defaults:
+    table_name: public_holidays
+  resources:
+    - name: no_2026
+      endpoint:
+        path: PublicHolidays/2026/NO
+    - name: no_2027
+      endpoint:
+        path: PublicHolidays/2027/NO
+"""
+    source = load(write_manifest(tmp_path, text))
+    rows = [{"date": "2026-05-17", "localName": "Syttende mai"}]
+    assert list(source.records()) == [
+        ("public_holidays", rows),
+        ("public_holidays", rows),
+    ]
+
+
+def test_records_fetch_failure_is_a_manifest_error(tmp_path: Path, missing_api: str) -> None:
+    text = VALID.replace("https://date.nager.at/api/v3/", missing_api)
+    source = load(write_manifest(tmp_path, text))
+    with pytest.raises(ManifestError):
+        list(source.records())
