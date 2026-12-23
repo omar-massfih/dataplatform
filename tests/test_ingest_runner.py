@@ -1,3 +1,4 @@
+import sys
 from pathlib import Path
 
 import pytest
@@ -26,29 +27,42 @@ def write_manifest(tmp_path: Path, name: str, text: str) -> str:
     return str(path)
 
 
-def test_main_loads_one_manifest(tmp_path: Path) -> None:
+def set_argv(monkeypatch: pytest.MonkeyPatch, *paths: str) -> None:
+    monkeypatch.setattr(sys, "argv", ["main.py", *paths])
+
+
+def test_main_loads_one_manifest(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     path = write_manifest(tmp_path, "holidays.yaml", VALID)
-    main([path])
+    set_argv(monkeypatch, path)
+    main()
 
 
-def test_main_loads_several_manifests(tmp_path: Path) -> None:
+def test_main_loads_several_manifests(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     first = write_manifest(tmp_path, "holidays.yaml", VALID)
     second = write_manifest(tmp_path, "weather.yaml", VALID.replace("holidays", "weather"))
-    main([first, second])
+    set_argv(monkeypatch, first, second)
+    main()
 
 
-def test_main_without_paths_is_a_manifest_error() -> None:
+def test_main_without_paths_is_a_manifest_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    set_argv(monkeypatch)
     with pytest.raises(ManifestError):
-        main([])
+        main()
 
 
-def test_main_missing_file_is_a_manifest_error(tmp_path: Path) -> None:
+def test_main_missing_file_is_a_manifest_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     path = str(tmp_path / "missing.yaml")
+    set_argv(monkeypatch, path)
     with pytest.raises(ManifestError, match="missing.yaml"):
-        main([path])
+        main()
 
 
-def test_main_invalid_manifest_is_a_manifest_error(tmp_path: Path) -> None:
+def test_main_invalid_manifest_is_a_manifest_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     path = write_manifest(tmp_path, "holidays.yaml", "kind: RestApi\n")
+    set_argv(monkeypatch, path)
     with pytest.raises(ManifestError):
-        main([path])
+        main()

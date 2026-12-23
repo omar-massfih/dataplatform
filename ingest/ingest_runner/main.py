@@ -4,8 +4,8 @@ import traceback
 from ingest.manifest import ManifestError, load
 
 
-def main(argv: list[str] | None = None) -> None:
-    args = sys.argv[1:] if argv is None else argv
+def main() -> None:
+    args = sys.argv[1:]
     if not args:
         raise ManifestError("expected a manifest path")
     for path in args:
