@@ -1,6 +1,7 @@
 import sys
 import traceback
 
+from ingest.landing.run import run
 from ingest.manifest import ManifestError, load
 
 
@@ -9,7 +10,7 @@ def main() -> None:
     if not args:
         raise ManifestError("expected a manifest path")
     for path in args:
-        load(path)
+        run(load(path))
 
 
 if __name__ == "__main__":
