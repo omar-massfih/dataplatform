@@ -11,8 +11,8 @@ from moto import mock_aws
 
 from ingest.bucket import BucketError
 from ingest.bucket import open as open_bucket
-from ingest.landing.run import run
-from ingest.manifest import ManifestError, load
+from ingest.landing.land import land
+from ingest.manifest import ManifestError, load_manifest
 
 ROWS = [{"date": "2026-05-17", "localName": "Syttende mai"}]
 
@@ -108,19 +108,19 @@ def read_rows(key: str) -> list[dict]:
     return table.to_pylist()
 
 
-def test_run_lands_records_as_parquet(tmp_path: Path, holidays_api: str, s3_bucket: None) -> None:
-    run(load(write_manifest(tmp_path, manifest(holidays_api))))
+def test_lands_records_as_parquet(tmp_path: Path, holidays_api: str, s3_bucket: None) -> None:
+    land(load_manifest(write_manifest(tmp_path, manifest(holidays_api))))
     keys = landed_keys()
     assert len(keys) == 2
     assert read_rows(keys[0]) == ROWS
     assert read_rows(keys[1]) == ROWS
 
 
-def test_second_run_appends_new_files(tmp_path: Path, holidays_api: str, s3_bucket: None) -> None:
-    source = load(write_manifest(tmp_path, manifest(holidays_api)))
-    run(source)
+def test_second_land_appends_new_files(tmp_path: Path, holidays_api: str, s3_bucket: None) -> None:
+    source = load_manifest(write_manifest(tmp_path, manifest(holidays_api)))
+    land(source)
     first = landed_keys()
-    run(source)
+    land(source)
     keys = landed_keys()
     assert len(first) == 2
     assert len(keys) == 4
@@ -130,9 +130,9 @@ def test_second_run_appends_new_files(tmp_path: Path, holidays_api: str, s3_buck
 def test_fetch_failure_is_a_manifest_error(
     tmp_path: Path, missing_api: str, s3_bucket: None
 ) -> None:
-    source = load(write_manifest(tmp_path, manifest(missing_api)))
+    source = load_manifest(write_manifest(tmp_path, manifest(missing_api)))
     with pytest.raises(ManifestError):
-        run(source)
+        land(source)
     assert landed_keys() == []
 
 
@@ -140,6 +140,6 @@ def test_missing_bucket_url_is_a_bucket_error(
     tmp_path: Path, holidays_api: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("DESTINATION__FILESYSTEM__BUCKET_URL", raising=False)
-    source = load(write_manifest(tmp_path, manifest(holidays_api)))
+    source = load_manifest(write_manifest(tmp_path, manifest(holidays_api)))
     with pytest.raises(BucketError, match="DESTINATION__FILESYSTEM__BUCKET_URL"):
-        run(source)
+        land(source)

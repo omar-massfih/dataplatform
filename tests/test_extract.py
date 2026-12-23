@@ -10,10 +10,9 @@ from dlt.destinations import sqlalchemy
 from moto import mock_aws
 
 from ingest.bucket import BucketError
-from ingest.extract import EXTRACT_TIMESTAMP_COLUMN, ExtractError, tables
-from ingest.extract import run as extract
-from ingest.landing.run import run as land
-from ingest.manifest import load
+from ingest.extract import EXTRACT_TIMESTAMP_COLUMN, ExtractError, extract, tables
+from ingest.landing.land import land
+from ingest.manifest import load_manifest
 
 ROWS = [("2026-05-17", "Syttende mai")]
 
@@ -126,7 +125,7 @@ def test_extract_appends_landed_rows(
     tmp_path: Path, holidays_api: str, s3_bucket: None, sqlite_db: Path
 ) -> None:
     name = source_name(tmp_path)
-    source = load(write_manifest(tmp_path, name, holidays_api))
+    source = load_manifest(write_manifest(tmp_path, name, holidays_api))
     land(source)
     extract(source)
     assert extracted_rows(sqlite_db, name) == ROWS
@@ -137,7 +136,7 @@ def test_second_extract_keeps_appended_rows(
     tmp_path: Path, holidays_api: str, s3_bucket: None, sqlite_db: Path
 ) -> None:
     name = source_name(tmp_path)
-    source = load(write_manifest(tmp_path, name, holidays_api))
+    source = load_manifest(write_manifest(tmp_path, name, holidays_api))
     land(source)
     extract(source)
     extract(source)
@@ -148,7 +147,7 @@ def test_second_landing_appends_new_rows(
     tmp_path: Path, holidays_api: str, s3_bucket: None, sqlite_db: Path
 ) -> None:
     name = source_name(tmp_path)
-    source = load(write_manifest(tmp_path, name, holidays_api))
+    source = load_manifest(write_manifest(tmp_path, name, holidays_api))
     land(source)
     extract(source)
     land(source)
@@ -161,7 +160,7 @@ def test_missing_credentials_is_an_extract_error(
     tmp_path: Path, holidays_api: str, s3_bucket: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("DESTINATION__POSTGRES__CREDENTIALS", raising=False)
-    source = load(write_manifest(tmp_path, source_name(tmp_path), holidays_api))
+    source = load_manifest(write_manifest(tmp_path, source_name(tmp_path), holidays_api))
     land(source)
     with pytest.raises(ExtractError, match="DESTINATION__POSTGRES__CREDENTIALS"):
         extract(source)
@@ -170,7 +169,7 @@ def test_missing_credentials_is_an_extract_error(
 def test_missing_bucket_url_is_a_bucket_error(
     tmp_path: Path, holidays_api: str, sqlite_db: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    source = load(write_manifest(tmp_path, source_name(tmp_path), holidays_api))
+    source = load_manifest(write_manifest(tmp_path, source_name(tmp_path), holidays_api))
     monkeypatch.delenv("DESTINATION__FILESYSTEM__BUCKET_URL", raising=False)
     with pytest.raises(BucketError, match="DESTINATION__FILESYSTEM__BUCKET_URL"):
         extract(source)
@@ -179,7 +178,7 @@ def test_missing_bucket_url_is_a_bucket_error(
 def test_missing_landed_files_is_an_extract_error(
     tmp_path: Path, holidays_api: str, s3_bucket: None, sqlite_db: Path
 ) -> None:
-    source = load(write_manifest(tmp_path, source_name(tmp_path), holidays_api))
+    source = load_manifest(write_manifest(tmp_path, source_name(tmp_path), holidays_api))
     with pytest.raises(ExtractError, match="no landed files"):
         extract(source)
 
@@ -188,7 +187,7 @@ def test_tables_returns_extracted_rows(
     tmp_path: Path, holidays_api: str, s3_bucket: None, sqlite_db: Path
 ) -> None:
     name = source_name(tmp_path)
-    source = load(write_manifest(tmp_path, name, holidays_api))
+    source = load_manifest(write_manifest(tmp_path, name, holidays_api))
     land(source)
     extract(source)
     extracted = tables(source)
@@ -201,7 +200,7 @@ def test_tables_returns_extracted_rows(
 def test_tables_returns_no_tables_before_extract(
     tmp_path: Path, holidays_api: str, s3_bucket: None, sqlite_db: Path
 ) -> None:
-    source = load(write_manifest(tmp_path, source_name(tmp_path), holidays_api))
+    source = load_manifest(write_manifest(tmp_path, source_name(tmp_path), holidays_api))
     land(source)
     assert tables(source) == {}
 
@@ -210,6 +209,6 @@ def test_tables_missing_credentials_is_an_extract_error(
     tmp_path: Path, holidays_api: str, s3_bucket: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("DESTINATION__POSTGRES__CREDENTIALS", raising=False)
-    source = load(write_manifest(tmp_path, source_name(tmp_path), holidays_api))
+    source = load_manifest(write_manifest(tmp_path, source_name(tmp_path), holidays_api))
     with pytest.raises(ExtractError, match="DESTINATION__POSTGRES__CREDENTIALS"):
         tables(source)

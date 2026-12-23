@@ -40,6 +40,7 @@ spec:
     paginator: single_page
   resource_defaults:
     table_name: public_holidays
+    primary_key: [date, local_name]
   resources:
     - name: no_2026
       endpoint:
@@ -112,10 +113,12 @@ def sqlite_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         "DESTINATION__POSTGRES__CREDENTIALS",
         "postgresql://ingest:ingest@127.0.0.1/postgres",
     )
-    monkeypatch.setattr(
-        "ingest.extract.postgres",
-        lambda credentials: sqlalchemy("sqlite:///" + path.as_posix()),
-    )
+
+    def destination(credentials: str) -> object:
+        return sqlalchemy("sqlite:///" + path.as_posix())
+
+    monkeypatch.setattr("ingest.extract.postgres", destination)
+    monkeypatch.setattr("ingest.load.postgres", destination)
     return path
 
 
@@ -137,7 +140,7 @@ def extracted_rows(path: Path, dataset: str) -> list[tuple[str, str]]:
         return [(str(date), str(name)) for date, name in rows]
 
 
-def test_main_lands_and_extracts_one_manifest(
+def test_main_lands_extracts_and_loads_one_manifest(
     tmp_path: Path,
     holidays_api: str,
     s3_bucket: None,
@@ -152,9 +155,10 @@ def test_main_lands_and_extracts_one_manifest(
     assert len(keys) == 1
     assert read_rows(keys[0]) == ROWS
     assert extracted_rows(sqlite_db, name) == EXTRACTED
+    assert extracted_rows(sqlite_db, f"{name}_load") == EXTRACTED
 
 
-def test_main_lands_and_extracts_several_manifests(
+def test_main_lands_extracts_and_loads_several_manifests(
     tmp_path: Path,
     holidays_api: str,
     s3_bucket: None,
@@ -175,6 +179,8 @@ def test_main_lands_and_extracts_several_manifests(
     assert read_rows(weather_keys[0]) == ROWS
     assert extracted_rows(sqlite_db, holidays) == EXTRACTED
     assert extracted_rows(sqlite_db, weather) == EXTRACTED
+    assert extracted_rows(sqlite_db, f"{holidays}_load") == EXTRACTED
+    assert extracted_rows(sqlite_db, f"{weather}_load") == EXTRACTED
 
 
 def test_main_without_paths_is_a_manifest_error(monkeypatch: pytest.MonkeyPatch) -> None:

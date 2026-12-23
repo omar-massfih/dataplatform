@@ -17,7 +17,7 @@ class LoadError(Exception):
     pass
 
 
-def run(source: Source) -> None:
+def load(source: Source) -> None:
     credentials = os.environ.get(_CREDENTIALS, "").strip()
     if not credentials:
         raise LoadError(f"expected {_CREDENTIALS}")
