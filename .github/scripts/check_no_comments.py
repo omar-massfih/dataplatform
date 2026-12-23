@@ -41,6 +41,7 @@ SKIP_SUFFIXES = {
     ".bin",
 }
 SKIP_NAMES = {
+    ".git",
     "uv.lock",
     "package-lock.json",
 }

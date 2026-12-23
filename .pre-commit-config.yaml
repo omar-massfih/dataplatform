@@ -21,6 +21,11 @@ repos:
         entry: uv run python .github/scripts/check_private_imports.py
         language: system
         pass_filenames: false
+      - id: check-empty-init
+        name: check-empty-init
+        entry: uv run python .github/scripts/check_empty_init.py
+        language: system
+        pass_filenames: false
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.17.7
     hooks:
