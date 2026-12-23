@@ -1,8 +1,10 @@
-from typing import Literal, NamedTuple, TypedDict
+from collections.abc import Iterator
+from typing import Literal, TypedDict
 
 import yaml
-from dlt.common.exceptions import DictValidationException
+from dlt.common.exceptions import DictValidationException, DltException
 from dlt.common.validation import validate_dict
+from dlt.sources.rest_api import rest_api_source
 from dlt.sources.rest_api.typing import RESTAPIConfig
 
 
@@ -21,10 +23,18 @@ class Manifest(TypedDict):
     spec: RESTAPIConfig
 
 
-class Source(NamedTuple):
-    name: str
-    kind: Literal["RestApi"]
-    spec: RESTAPIConfig
+class Source:
+    def __init__(self, name: str, spec: RESTAPIConfig) -> None:
+        self.name = name
+        self._spec = spec
+
+    def records(self) -> Iterator[tuple[str, list[dict]]]:
+        try:
+            source = rest_api_source(self._spec)
+            for resource in source.resources.values():
+                yield resource.table_name, list(resource)
+        except DltException as err:
+            raise ManifestError(f"{self.name}: {err}") from err
 
 
 def load(path: str) -> Source:
@@ -48,4 +58,4 @@ def _parse(doc: object, path: str) -> Source:
     name = doc["metadata"]["name"]
     if not name.strip():
         raise ManifestError(f"{path}: metadata.name: expected a non-empty string")
-    return Source(name=name, kind=doc["kind"], spec=doc["spec"])
+    return Source(name=name, spec=doc["spec"])
