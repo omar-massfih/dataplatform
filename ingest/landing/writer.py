@@ -1,0 +1,27 @@
+import uuid
+from datetime import UTC, datetime
+from io import BytesIO
+
+import pyarrow as pa
+import pyarrow.parquet as pq
+
+from ingest.bucket import Bucket
+
+
+class Writer:
+    def __init__(self, bucket: Bucket, source: str) -> None:
+        self._bucket = bucket
+        self._source = source
+
+    def write(self, table: str, rows: list[dict]) -> str:
+        now = datetime.now(UTC)
+        name = f"{now:%Y%m%dT%H%M%SZ}.{uuid.uuid4().hex[:8]}"
+        key = f"{self._source}/{table}/{now:%Y-%m-%d}/{name}.parquet"
+        self._bucket.write(key, _parquet(rows))
+        return key
+
+
+def _parquet(rows: list[dict]) -> bytes:
+    buffer = BytesIO()
+    pq.write_table(pa.Table.from_pylist(rows), buffer)
+    return buffer.getvalue()
