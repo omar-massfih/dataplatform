@@ -1,0 +1,75 @@
+import os
+from fnmatch import fnmatch
+
+import boto3
+from botocore.config import Config
+from botocore.exceptions import BotoCoreError, ClientError
+
+_BUCKET_URL = "DESTINATION__FILESYSTEM__BUCKET_URL"
+
+
+class BucketError(Exception):
+    pass
+
+
+class Bucket:
+    def __init__(self, url: str, name: str, client: object) -> None:
+        self.url = url
+        self._name = name
+        self._client = client
+
+    def write(self, key: str, data: bytes) -> None:
+        try:
+            self._client.put_object(Bucket=self._name, Key=key.lstrip("/"), Body=data)
+        except (BotoCoreError, ClientError) as err:
+            raise BucketError(f"{self.url}: {err}") from err
+
+    def read(self, key: str) -> bytes:
+        try:
+            response = self._client.get_object(Bucket=self._name, Key=key.lstrip("/"))
+            return response["Body"].read()
+        except (BotoCoreError, ClientError) as err:
+            raise BucketError(f"{self.url}: {err}") from err
+
+    def glob(self, pattern: str) -> list[str]:
+        prefix = pattern.split("*", 1)[0]
+        keys: list[str] = []
+        token = None
+        try:
+            while True:
+                request: dict[str, str] = {"Bucket": self._name, "Prefix": prefix}
+                if token is not None:
+                    request["ContinuationToken"] = token
+                response = self._client.list_objects_v2(**request)
+                for item in response.get("Contents", []):
+                    key = item["Key"]
+                    if fnmatch(key, pattern):
+                        keys.append(key)
+                if not response.get("IsTruncated"):
+                    break
+                token = response["NextContinuationToken"]
+        except (BotoCoreError, ClientError) as err:
+            raise BucketError(f"{self.url}: {err}") from err
+        return sorted(keys)
+
+
+def open() -> Bucket:
+    url = os.environ.get(_BUCKET_URL, "").strip()
+    if not url:
+        raise BucketError(f"expected {_BUCKET_URL}")
+    name = _bucket_name(url)
+    try:
+        client = boto3.client("s3", config=Config(s3={"addressing_style": "path"}))
+        client.head_bucket(Bucket=name)
+    except (BotoCoreError, ClientError) as err:
+        raise BucketError(f"{url}: {err}") from err
+    return Bucket(url, name, client)
+
+
+def _bucket_name(url: str) -> str:
+    if not url.startswith("s3://"):
+        raise BucketError(f"{url}: expected an s3:// URL")
+    name = url.removeprefix("s3://").strip("/")
+    if not name or "/" in name:
+        raise BucketError(f"{url}: expected an s3:// URL")
+    return name
