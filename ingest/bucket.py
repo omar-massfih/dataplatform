@@ -51,15 +51,18 @@ class Bucket:
                 if token is not None:
                     request["ContinuationToken"] = token
                 response = self._client.list_objects_v2(**request)
+
                 for item in response.get("Contents", []):
                     key = item["Key"]
                     if fnmatch(key, pattern):
                         items.append(Listed(key, item["LastModified"]))
+
                 if not response.get("IsTruncated"):
                     break
                 token = response["NextContinuationToken"]
         except (BotoCoreError, ClientError) as err:
             raise BucketError(f"{self.url}: {err}") from err
+
         return sorted(items)
 
 
@@ -67,18 +70,21 @@ def open() -> Bucket:
     url = os.environ.get(_BUCKET_URL, "").strip()
     if not url:
         raise BucketError(f"expected {_BUCKET_URL}")
+
     name = _bucket_name(url)
     try:
         client = boto3.client("s3", config=Config(s3={"addressing_style": "path"}))
         client.head_bucket(Bucket=name)
     except (BotoCoreError, ClientError) as err:
         raise BucketError(f"{url}: {err}") from err
+
     return Bucket(url, name, client)
 
 
 def _bucket_name(url: str) -> str:
     if not url.startswith("s3://"):
         raise BucketError(f"{url}: expected an s3:// URL")
+
     name = url.removeprefix("s3://").strip("/")
     if not name or "/" in name:
         raise BucketError(f"{url}: expected an s3:// URL")

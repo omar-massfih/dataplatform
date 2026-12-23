@@ -28,7 +28,12 @@ def landed_files(source: str) -> list[LandedFile]:
 
 def read(source: str) -> list[LandedFile]:
     bucket = open_bucket()
-    return [_file(bucket, item.key, item.table, item.modified_at) for item in landed_files(source)]
+    files: list[LandedFile] = []
+
+    for item in landed_files(source):
+        files.append(_file(bucket, item.key, item.table, item.modified_at))
+
+    return files
 
 
 def read_file(key: str) -> LandedFile:
@@ -36,6 +41,7 @@ def read_file(key: str) -> LandedFile:
     modified = {item.key: item.modified_at for item in bucket.listed(key)}
     if key not in modified:
         raise ReadError(f"{key}: expected source/table/date/file.parquet")
+
     return _file(bucket, key, _table(key), modified[key])
 
 
@@ -46,6 +52,7 @@ def _file(bucket: Bucket, key: str, table: str, modified_at: datetime) -> Landed
 
 def _table(key: str) -> str:
     parts = key.split("/")
+
     if len(parts) != 4 or not parts[1]:
         raise ReadError(f"{key}: expected source/table/date/file.parquet")
     return parts[1]

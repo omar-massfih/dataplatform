@@ -20,9 +20,11 @@ def run(source: Source) -> None:
     credentials = os.environ.get(_CREDENTIALS, "").strip()
     if not credentials:
         raise ExtractError(f"expected {_CREDENTIALS}")
+
     files = landed_files(source.name)
     if not files:
         raise ExtractError(f"{source.name}: no landed files")
+
     pipeline = dlt.pipeline(
         pipeline_name=f"{source.name}_extract",
         destination=postgres(credentials),
@@ -53,6 +55,7 @@ def _rows(files: list[LandedFile], extracted_at: datetime) -> object:
     @dlt.transformer(data_from=landed_files, name="rows", write_disposition="append")
     def rows(item: dict) -> object:
         landed_file = read_file(item["key"])
+
         for row in _stamp(landed_file.rows, extracted_at):
             yield dlt.mark.with_table_name(row, landed_file.table)
 
