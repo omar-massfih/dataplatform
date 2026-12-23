@@ -10,6 +10,7 @@ from ingest.landing.reader import LandedFile, landed_files, read_file
 from ingest.manifest import Source
 
 _CREDENTIALS = "DESTINATION__POSTGRES__CREDENTIALS"
+EXTRACT_TIMESTAMP_COLUMN = "extracted_at"
 
 
 class ExtractError(Exception):
@@ -25,17 +26,49 @@ def run(source: Source) -> None:
     if not files:
         raise ExtractError(f"{source.name}: no landed files")
 
-    pipeline = dlt.pipeline(
-        pipeline_name=f"{source.name}_extract",
-        destination=postgres(credentials),
-        dataset_name=source.name,
-    )
+    pipeline = _pipeline(source, credentials)
     try:
         pipeline.sync_destination()
         extracted_at = datetime.now(ZoneInfo("Europe/Oslo"))
         pipeline.run(_rows(files, extracted_at))
     except DltException as err:
         raise ExtractError(f"{source.name}: {err}") from err
+
+
+def tables(source: Source) -> dict[str, list[dict]]:
+    credentials = os.environ.get(_CREDENTIALS, "").strip()
+    if not credentials:
+        raise ExtractError(f"expected {_CREDENTIALS}")
+
+    pipeline = _pipeline(source, credentials)
+    try:
+        pipeline.sync_destination()
+        dataset = pipeline.dataset()
+        extracted: dict[str, list[dict]] = {}
+
+        for name in dataset.schema.data_table_names():
+            table = dataset.table(name).arrow()
+            rows = [] if table is None else table.to_pylist()
+            cleaned = [
+                {key: value for key, value in row.items() if not key.startswith("_dlt")}
+                for row in rows
+            ]
+
+            if cleaned and EXTRACT_TIMESTAMP_COLUMN not in cleaned[0]:
+                raise ExtractError(f"{name}: expected {EXTRACT_TIMESTAMP_COLUMN}")
+            extracted[name] = cleaned
+
+        return extracted
+    except DltException as err:
+        raise ExtractError(f"{source.name}: {err}") from err
+
+
+def _pipeline(source: Source, credentials: str) -> object:
+    return dlt.pipeline(
+        pipeline_name=f"{source.name}_extract",
+        destination=postgres(credentials),
+        dataset_name=source.name,
+    )
 
 
 def _rows(files: list[LandedFile], extracted_at: datetime) -> object:
@@ -63,4 +96,4 @@ def _rows(files: list[LandedFile], extracted_at: datetime) -> object:
 
 
 def _stamp(rows: list[dict], extracted_at: datetime) -> list[dict]:
-    return [{**row, "extracted_at": extracted_at} for row in rows]
+    return [{**row, EXTRACT_TIMESTAMP_COLUMN: extracted_at} for row in rows]
