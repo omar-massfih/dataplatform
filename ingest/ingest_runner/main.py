@@ -1,11 +1,15 @@
 import sys
 import traceback
 
-import dlt
+from ingest.manifest import ManifestError, load
 
 
 def main() -> None:
-    dlt.pipeline(pipeline_name="ingest_runner")
+    args = sys.argv[1:]
+    if not args:
+        raise ManifestError("expected a manifest path")
+    for path in args:
+        load(path)
 
 
 if __name__ == "__main__":
