@@ -12,14 +12,14 @@ class ManifestError(Exception):
     pass
 
 
-class Metadata(TypedDict):
+class _Metadata(TypedDict):
     name: str
 
 
-class Manifest(TypedDict):
+class _Manifest(TypedDict):
     apiVersion: Literal["ingest.dataplatform/v1"]
     kind: Literal["RestApi"]
-    metadata: Metadata
+    metadata: _Metadata
     spec: RESTAPIConfig
 
 
@@ -52,7 +52,7 @@ def _parse(doc: object, path: str) -> Source:
     if not isinstance(doc, dict):
         raise ManifestError(f"{path}: expected a mapping, got {type(doc).__name__}")
     try:
-        validate_dict(Manifest, doc, path)
+        validate_dict(_Manifest, doc, path)
     except DictValidationException as err:
         raise ManifestError(str(err)) from err
     name = doc["metadata"]["name"]
