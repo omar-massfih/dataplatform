@@ -7,7 +7,7 @@ from pyarrow.parquet import read_table
 from ingest.bucket import open_bucket
 
 
-class ReadError(Exception):
+class ReadRawError(Exception):
     pass
 
 
@@ -29,7 +29,7 @@ def read_raw_file(key: str) -> RawFile:
     bucket = open_bucket()
     modified = {item.key: item.modified_at for item in bucket.listed(key)}
     if key not in modified:
-        raise ReadError(f"{key}: expected source/table/date/file.parquet")
+        raise ReadRawError(f"{key}: expected source/table/date/file.parquet")
 
     table_data = read_table(BytesIO(bucket.read(key)))
     return RawFile(key, _table(key), modified[key], table_data.to_pylist())
@@ -39,5 +39,5 @@ def _table(key: str) -> str:
     parts = key.split("/")
 
     if len(parts) != 4 or not parts[1]:
-        raise ReadError(f"{key}: expected source/table/date/file.parquet")
+        raise ReadRawError(f"{key}: expected source/table/date/file.parquet")
     return parts[1]

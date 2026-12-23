@@ -12,7 +12,8 @@ from dlt.destinations import sqlalchemy
 from moto import mock_aws
 from pyarrow.parquet import read_table
 
-from ingest.bucket import BucketError, open_bucket
+from ingest.bucket import open_bucket
+from ingest.extract import ExtractError
 from ingest.ingest_runner.main import main
 from ingest.load import LoadError
 from ingest.manifest import ManifestError
@@ -205,25 +206,25 @@ def test_main_invalid_manifest_is_a_manifest_error(
         main()
 
 
-def test_main_fetch_failure_is_a_manifest_error(
+def test_main_fetch_failure_is_an_extract_error(
     tmp_path: Path, missing_api: str, s3_bucket: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     name = source_name(tmp_path, "holidays")
     path = write_manifest(tmp_path, "holidays.yaml", manifest(name, missing_api))
     set_argv(monkeypatch, path)
-    with pytest.raises(ManifestError):
+    with pytest.raises(ExtractError):
         main()
     assert open_bucket().glob(f"{name}/public_holidays/*/*.parquet") == []
 
 
-def test_main_missing_bucket_url_is_a_bucket_error(
+def test_main_missing_bucket_url_is_an_extract_error(
     tmp_path: Path, holidays_api: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("DESTINATION__FILESYSTEM__BUCKET_URL", raising=False)
     name = source_name(tmp_path, "holidays")
     path = write_manifest(tmp_path, "holidays.yaml", manifest(name, holidays_api))
     set_argv(monkeypatch, path)
-    with pytest.raises(BucketError, match="DESTINATION__FILESYSTEM__BUCKET_URL"):
+    with pytest.raises(ExtractError, match="DESTINATION__FILESYSTEM__BUCKET_URL"):
         main()
 
 

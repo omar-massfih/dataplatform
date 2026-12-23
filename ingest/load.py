@@ -3,8 +3,8 @@ from zoneinfo import ZoneInfo
 
 import dlt
 
+from ingest.extract import ExtractedFile, ExtractError, extracted_files, read_extracted_file
 from ingest.manifest import Source
-from ingest.raw.reader import RawFile, raw_files, read_raw_file
 from ingest.warehouse import WarehouseError, read, write
 
 LOAD_TIMESTAMP_COLUMN = "loaded_at"
@@ -16,14 +16,15 @@ class LoadError(Exception):
 
 
 def load(source: Source) -> None:
-    files = raw_files(source.name)
-    if not files:
-        raise LoadError(f"{source.name}: no raw files")
-
-    loaded_at = datetime.now(ZoneInfo("Europe/Oslo"))
-
     try:
+        files = extracted_files(source)
+        if not files:
+            raise LoadError(f"{source.name}: no extracted files")
+
+        loaded_at = datetime.now(ZoneInfo("Europe/Oslo"))
         write(f"{source.name}{_PIPELINE_SUFFIX}", source.name, _rows(files, loaded_at))
+    except ExtractError as err:
+        raise LoadError(f"{source.name}: {err}") from err
     except WarehouseError as err:
         raise LoadError(f"{source.name}: {err}") from err
 
@@ -41,26 +42,26 @@ def loaded_tables(source: Source) -> dict[str, list[dict]]:
     return loaded
 
 
-def _rows(files: list[RawFile], loaded_at: datetime) -> object:
+def _rows(files: list[ExtractedFile], loaded_at: datetime) -> object:
     @dlt.resource(
-        name="raw_files",
+        name="extracted_files",
         primary_key="key",
         incremental=dlt.sources.incremental("modified_at"),
     )
-    def raw_files() -> object:
-        for raw_file in files:
+    def extracted_files() -> object:
+        for extracted_file in files:
             yield {
-                "key": raw_file.key,
-                "table": raw_file.table,
-                "modified_at": raw_file.modified_at,
+                "key": extracted_file.key,
+                "table": extracted_file.table,
+                "modified_at": extracted_file.modified_at,
             }
 
-    @dlt.transformer(data_from=raw_files, name="rows", write_disposition="append")
+    @dlt.transformer(data_from=extracted_files, name="rows", write_disposition="append")
     def rows(item: dict) -> object:
-        raw_file = read_raw_file(item["key"])
+        extracted_file = read_extracted_file(item["key"])
 
-        for row in _stamp(raw_file.rows, loaded_at):
-            yield dlt.mark.with_table_name(row, raw_file.table)
+        for row in _stamp(extracted_file.rows, loaded_at):
+            yield dlt.mark.with_table_name(row, extracted_file.table)
 
     return rows()
 
