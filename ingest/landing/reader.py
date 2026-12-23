@@ -1,3 +1,4 @@
+from datetime import datetime
 from io import BytesIO
 from typing import NamedTuple
 
@@ -14,17 +15,33 @@ class ReadError(Exception):
 class LandedFile(NamedTuple):
     key: str
     table: str
+    modified_at: datetime
     rows: list[dict]
+
+
+def landed_files(source: str) -> list[LandedFile]:
+    return [
+        LandedFile(item.key, _table(item.key), item.modified_at, [])
+        for item in open_bucket().listed(f"{source}/*/*/*.parquet")
+    ]
 
 
 def read(source: str) -> list[LandedFile]:
     bucket = open_bucket()
-    return [_file(bucket, key) for key in bucket.glob(f"{source}/*/*/*.parquet")]
+    return [_file(bucket, item.key, item.table, item.modified_at) for item in landed_files(source)]
 
 
-def _file(bucket: Bucket, key: str) -> LandedFile:
+def read_file(key: str) -> LandedFile:
+    bucket = open_bucket()
+    modified = {item.key: item.modified_at for item in bucket.listed(key)}
+    if key not in modified:
+        raise ReadError(f"{key}: expected source/table/date/file.parquet")
+    return _file(bucket, key, _table(key), modified[key])
+
+
+def _file(bucket: Bucket, key: str, table: str, modified_at: datetime) -> LandedFile:
     parquet = pq.read_table(BytesIO(bucket.read(key)))
-    return LandedFile(key, _table(key), parquet.to_pylist())
+    return LandedFile(key, table, modified_at, parquet.to_pylist())
 
 
 def _table(key: str) -> str:
