@@ -33,6 +33,15 @@ def test_load_returns_a_source(tmp_path: Path) -> None:
     assert source.name == "holidays"
 
 
+def test_key_reads_resource_primary_key(tmp_path: Path) -> None:
+    text = VALID.replace(
+        "        path: PublicHolidays/2026/NO\n",
+        "        path: PublicHolidays/2026/NO\n      primary_key: [date, local_name]\n",
+    )
+    source = load(write_manifest(tmp_path, text))
+    assert source.key("public_holidays") == ["date", "local_name"]
+
+
 def test_missing_file_is_a_manifest_error(tmp_path: Path) -> None:
     path = str(tmp_path / "missing.yaml")
     with pytest.raises(ManifestError, match="missing.yaml"):

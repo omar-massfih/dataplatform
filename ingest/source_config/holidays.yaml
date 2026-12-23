@@ -8,6 +8,7 @@ spec:
     paginator: single_page
   resource_defaults:
     table_name: public_holidays
+    primary_key: [date, local_name]
   resources:
     - name: no_2025
       endpoint:
