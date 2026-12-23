@@ -1,3 +1,5 @@
+from collections.abc import Iterator
+
 import boto3
 import pytest
 from moto import mock_aws
@@ -6,7 +8,7 @@ from ingest.bucket import BucketError, Listed, open_bucket
 
 
 @pytest.fixture
-def s3_bucket(monkeypatch: pytest.MonkeyPatch) -> None:
+def s3_bucket(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setenv("AWS_ACCESS_KEY_ID", "testing")
     monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "testing")
     monkeypatch.setenv("AWS_DEFAULT_REGION", "us-east-1")

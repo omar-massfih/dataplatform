@@ -6,6 +6,7 @@ from typing import NamedTuple
 import boto3
 from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
+from mypy_boto3_s3.client import S3Client
 
 _BUCKET_URL = "DESTINATION__FILESYSTEM__BUCKET_URL"
 
@@ -20,7 +21,7 @@ class Listed(NamedTuple):
 
 
 class Bucket:
-    def __init__(self, url: str, name: str, client: object) -> None:
+    def __init__(self, url: str, name: str, client: S3Client) -> None:
         self.url = url
         self._name = name
         self._client = client
@@ -47,10 +48,14 @@ class Bucket:
         token = None
         try:
             while True:
-                request: dict[str, str] = {"Bucket": self._name, "Prefix": prefix}
-                if token is not None:
-                    request["ContinuationToken"] = token
-                response = self._client.list_objects_v2(**request)
+                if token is None:
+                    response = self._client.list_objects_v2(Bucket=self._name, Prefix=prefix)
+                else:
+                    response = self._client.list_objects_v2(
+                        Bucket=self._name,
+                        Prefix=prefix,
+                        ContinuationToken=token,
+                    )
 
                 for item in response.get("Contents", []):
                     key = item["Key"]

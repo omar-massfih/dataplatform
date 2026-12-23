@@ -1,9 +1,8 @@
 from collections.abc import Iterator
-from typing import Literal, TypedDict
+from typing import Literal, TypedDict, TypeGuard
 
 import yaml
-from dlt.common.exceptions import DictValidationException, DltException
-from dlt.common.validation import validate_dict
+from dlt.common.exceptions import DltException
 from dlt.sources.rest_api import rest_api_source
 from dlt.sources.rest_api.typing import RESTAPIConfig
 
@@ -34,7 +33,10 @@ class Source:
             source = rest_api_source(self._spec)
 
             for resource in source.resources.values():
-                yield resource.table_name, list(resource)
+                table_name = resource.table_name
+                if not isinstance(table_name, str):
+                    raise ManifestError(f"{self.name}: expected a table name")
+                yield table_name, list(resource)
         except DltException as err:
             raise ManifestError(f"{self.name}: {err}") from err
 
@@ -56,16 +58,31 @@ def load_manifest(path: str) -> Source:
 def _parse(doc: object, path: str) -> Source:
     if not isinstance(doc, dict):
         raise ManifestError(f"{path}: expected a mapping, got {type(doc).__name__}")
+    if not _is_manifest(doc):
+        raise ManifestError(f"{path}: invalid manifest")
 
     try:
-        validate_dict(_Manifest, doc, path)
-    except DictValidationException as err:
+        rest_api_source(doc["spec"])
+    except DltException as err:
         raise ManifestError(str(err)) from err
 
-    name = doc["metadata"]["name"]
-    if not name.strip():
-        raise ManifestError(f"{path}: metadata.name: expected a non-empty string")
-    return Source(name=name, spec=doc["spec"])
+    return Source(name=doc["metadata"]["name"], spec=doc["spec"])
+
+
+def _is_manifest(doc: dict[str, object]) -> TypeGuard[_Manifest]:
+    metadata = doc.get("metadata")
+    spec = doc.get("spec")
+    name = metadata.get("name") if isinstance(metadata, dict) else None
+    return (
+        set(doc) <= _Manifest.__required_keys__
+        and doc.get("apiVersion") == "ingest.dataplatform/v1"
+        and doc.get("kind") == "RestApi"
+        and isinstance(metadata, dict)
+        and set(metadata) <= _Metadata.__required_keys__
+        and isinstance(name, str)
+        and bool(name.strip())
+        and isinstance(spec, dict)
+    )
 
 
 def _keys(spec: RESTAPIConfig) -> dict[str, list[str]]:
@@ -75,12 +92,18 @@ def _keys(spec: RESTAPIConfig) -> dict[str, list[str]]:
     keys: dict[str, list[str]] = {}
 
     for resource in spec["resources"]:
-        if isinstance(resource, str):
-            table = default_table or resource
+        item: object = resource
+        if isinstance(item, str):
+            table = default_table or item
             key = default_key
+        elif isinstance(item, dict):
+            table = item.get("table_name") or default_table or item.get("name")
+            key = _as_key(item.get("primary_key")) or default_key
         else:
-            table = resource.get("table_name") or default_table or resource.get("name")
-            key = _as_key(resource.get("primary_key")) or default_key
+            table_name = getattr(item, "table_name", None)
+            table = table_name if isinstance(table_name, str) else getattr(item, "name", None)
+            table = table or default_table
+            key = default_key
         if isinstance(table, str) and table and key:
             keys[table] = key
 

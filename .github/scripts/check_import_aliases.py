@@ -18,7 +18,7 @@ class ImportAliasVisitor(ast.NodeVisitor):
         self.path = path
         self.findings: list[check_no_comments.Finding] = []
 
-    def add(self, node: ast.AST) -> None:
+    def add(self, node: ast.Import | ast.ImportFrom) -> None:
         self.findings.append(check_no_comments.Finding(self.path, node.lineno, MESSAGE))
 
     def visit_Import(self, node: ast.Import) -> None:

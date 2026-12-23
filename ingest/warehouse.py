@@ -31,7 +31,7 @@ def read(pipeline_name: str, dataset_name: str) -> dict[str, list[dict]]:
         raise WarehouseError(str(err)) from err
 
 
-def _pipeline(pipeline_name: str, dataset_name: str) -> object:
+def _pipeline(pipeline_name: str, dataset_name: str) -> dlt.Pipeline:
     credentials = os.environ.get(_CREDENTIALS, "").strip()
     if not credentials:
         raise WarehouseError(f"expected {_CREDENTIALS}")
@@ -46,7 +46,7 @@ def _pipeline(pipeline_name: str, dataset_name: str) -> object:
         raise WarehouseError(str(err)) from err
 
 
-def _tables(pipeline: object) -> dict[str, list[dict]]:
+def _tables(pipeline: dlt.Pipeline) -> dict[str, list[dict]]:
     dataset = pipeline.dataset()
     tables: dict[str, list[dict]] = {}
 
