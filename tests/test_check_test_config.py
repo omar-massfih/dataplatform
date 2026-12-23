@@ -1,0 +1,59 @@
+from pathlib import Path
+
+import check_no_comments
+import check_test_config
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+MESSAGE = "tests must not depend on config"
+
+
+def findings_for(tmp_path: Path, name: str, text: str) -> list[check_no_comments.Finding]:
+    tests = tmp_path / "tests"
+    tests.mkdir()
+    path = tests / name
+    path.write_text(text, encoding="utf-8")
+    return check_test_config.check_file(path, tmp_path)
+
+
+def assert_message(tmp_path: Path, name: str, text: str) -> None:
+    findings = findings_for(tmp_path, name, text)
+    assert [finding.message for finding in findings] == [MESSAGE]
+
+
+def assert_clean(tmp_path: Path, name: str, text: str) -> None:
+    assert findings_for(tmp_path, name, text) == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        'load("ingest/source_config/holidays.yaml")\n',
+        'path = ROOT / "ingest" / "source_config" / "holidays.yaml"\n',
+        'load("ingest/pipelines/holidays.yaml")\n',
+    ],
+)
+def test_config_path_in_tests_is_forbidden(tmp_path: Path, text: str) -> None:
+    assert_message(tmp_path, "test_source.py", text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        'path = tmp_path / "holidays.yaml"\n',
+        'path = tmp_path / "missing.yaml"\n',
+        "from ingest.manifest import load\n",
+    ],
+)
+def test_fixture_yaml_name_is_clean(tmp_path: Path, text: str) -> None:
+    assert_clean(tmp_path, "test_source.py", text)
+
+
+def test_non_test_file_is_ignored(tmp_path: Path) -> None:
+    path = tmp_path / "manifest.py"
+    path.write_text('load("ingest/source_config/holidays.yaml")\n', encoding="utf-8")
+    assert check_test_config.check_file(path, tmp_path) == []
+
+
+def test_clean_repo_passes() -> None:
+    assert check_test_config.check_tree(ROOT) == []

@@ -1,0 +1,20 @@
+apiVersion: ingest.dataplatform/v1
+kind: RestApi
+metadata:
+  name: holidays
+spec:
+  client:
+    base_url: https://date.nager.at/api/v3/
+    paginator: single_page
+  resource_defaults:
+    table_name: public_holidays
+  resources:
+    - name: no_2025
+      endpoint:
+        path: PublicHolidays/2025/NO
+    - name: no_2026
+      endpoint:
+        path: PublicHolidays/2026/NO
+    - name: no_2027
+      endpoint:
+        path: PublicHolidays/2027/NO
