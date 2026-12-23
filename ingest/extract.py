@@ -1,16 +1,14 @@
-import os
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
 import dlt
-from dlt.common.exceptions import DltException
-from dlt.destinations import postgres
 
 from ingest.landing.reader import LandedFile, landed_files, read_file
 from ingest.manifest import Source
+from ingest.warehouse import WarehouseError, read, write
 
-_CREDENTIALS = "DESTINATION__POSTGRES__CREDENTIALS"
 EXTRACT_TIMESTAMP_COLUMN = "extracted_at"
+_PIPELINE_SUFFIX = "_extract"
 
 
 class ExtractError(Exception):
@@ -18,57 +16,29 @@ class ExtractError(Exception):
 
 
 def extract(source: Source) -> None:
-    credentials = os.environ.get(_CREDENTIALS, "").strip()
-    if not credentials:
-        raise ExtractError(f"expected {_CREDENTIALS}")
-
     files = landed_files(source.name)
     if not files:
         raise ExtractError(f"{source.name}: no landed files")
 
-    pipeline = _pipeline(source, credentials)
+    extracted_at = datetime.now(ZoneInfo("Europe/Oslo"))
+
     try:
-        pipeline.sync_destination()
-        extracted_at = datetime.now(ZoneInfo("Europe/Oslo"))
-        pipeline.run(_rows(files, extracted_at))
-    except DltException as err:
+        write(f"{source.name}{_PIPELINE_SUFFIX}", source.name, _rows(files, extracted_at))
+    except WarehouseError as err:
         raise ExtractError(f"{source.name}: {err}") from err
 
 
-def tables(source: Source) -> dict[str, list[dict]]:
-    credentials = os.environ.get(_CREDENTIALS, "").strip()
-    if not credentials:
-        raise ExtractError(f"expected {_CREDENTIALS}")
-
-    pipeline = _pipeline(source, credentials)
+def extracted_tables(source: Source) -> dict[str, list[dict]]:
     try:
-        pipeline.sync_destination()
-        dataset = pipeline.dataset()
-        extracted: dict[str, list[dict]] = {}
-
-        for name in dataset.schema.data_table_names():
-            table = dataset.table(name).arrow()
-            rows = [] if table is None else table.to_pylist()
-            cleaned = [
-                {key: value for key, value in row.items() if not key.startswith("_dlt")}
-                for row in rows
-            ]
-
-            if cleaned and EXTRACT_TIMESTAMP_COLUMN not in cleaned[0]:
-                raise ExtractError(f"{name}: expected {EXTRACT_TIMESTAMP_COLUMN}")
-            extracted[name] = cleaned
-
-        return extracted
-    except DltException as err:
+        extracted = read(f"{source.name}{_PIPELINE_SUFFIX}", source.name)
+    except WarehouseError as err:
         raise ExtractError(f"{source.name}: {err}") from err
 
+    for name, rows in extracted.items():
+        if rows and EXTRACT_TIMESTAMP_COLUMN not in rows[0]:
+            raise ExtractError(f"{name}: expected {EXTRACT_TIMESTAMP_COLUMN}")
 
-def _pipeline(source: Source, credentials: str) -> object:
-    return dlt.pipeline(
-        pipeline_name=f"{source.name}_extract",
-        destination=postgres(credentials),
-        dataset_name=source.name,
-    )
+    return extracted
 
 
 def _rows(files: list[LandedFile], extracted_at: datetime) -> object:

@@ -1,16 +1,14 @@
-import os
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
 import dlt
-from dlt.common.exceptions import DltException
-from dlt.destinations import postgres
 
-from ingest.extract import EXTRACT_TIMESTAMP_COLUMN, ExtractError, tables
+from ingest.extract import EXTRACT_TIMESTAMP_COLUMN, ExtractError, extracted_tables
 from ingest.manifest import Source
+from ingest.warehouse import WarehouseError, write
 
-_CREDENTIALS = "DESTINATION__POSTGRES__CREDENTIALS"
 LOAD_TIMESTAMP_COLUMN = "loaded_at"
+_PIPELINE_SUFFIX = "_load"
 
 
 class LoadError(Exception):
@@ -18,23 +16,15 @@ class LoadError(Exception):
 
 
 def load(source: Source) -> None:
-    credentials = os.environ.get(_CREDENTIALS, "").strip()
-    if not credentials:
-        raise LoadError(f"expected {_CREDENTIALS}")
-
-    pipeline = dlt.pipeline(
-        pipeline_name=f"{source.name}_load",
-        destination=postgres(credentials),
-        dataset_name=f"{source.name}_load",
-    )
     try:
-        extracted = tables(source)
-        pipeline.sync_destination()
+        extracted = extracted_tables(source)
         loaded_at = datetime.now(ZoneInfo("Europe/Oslo"))
-        pipeline.run(_resources(source, extracted, loaded_at))
+        resources = _resources(source, extracted, loaded_at)
+        name = f"{source.name}{_PIPELINE_SUFFIX}"
+        write(name, name, resources)
     except ExtractError as err:
         raise LoadError(f"{source.name}: {err}") from err
-    except DltException as err:
+    except WarehouseError as err:
         raise LoadError(f"{source.name}: {err}") from err
 
 
