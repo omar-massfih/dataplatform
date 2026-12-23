@@ -1,6 +1,7 @@
 import uuid
-from datetime import UTC, datetime
+from datetime import datetime
 from io import BytesIO
+from zoneinfo import ZoneInfo
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -14,8 +15,8 @@ class Writer:
         self._source = source
 
     def write(self, table: str, rows: list[dict]) -> str:
-        now = datetime.now(UTC)
-        name = f"{now:%Y%m%dT%H%M%SZ}.{uuid.uuid4().hex[:8]}"
+        now = datetime.now(ZoneInfo("Europe/Oslo"))
+        name = f"{now:%Y%m%dT%H%M%S}.{uuid.uuid4().hex[:8]}"
         key = f"{self._source}/{table}/{now:%Y-%m-%d}/{name}.parquet"
         self._bucket.write(key, _parquet(rows))
         return key
