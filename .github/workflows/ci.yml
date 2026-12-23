@@ -17,6 +17,7 @@ jobs:
       - run: uv run python .github/scripts/check_no_comments.py
       - run: uv run python .github/scripts/check_broad_except.py
       - run: uv run python .github/scripts/check_test_config.py
+      - run: uv run python .github/scripts/check_private_imports.py
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run pytest
