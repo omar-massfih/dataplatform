@@ -1,5 +1,7 @@
 import os
+from datetime import datetime
 from fnmatch import fnmatch
+from typing import NamedTuple
 
 import boto3
 from botocore.config import Config
@@ -10,6 +12,11 @@ _BUCKET_URL = "DESTINATION__FILESYSTEM__BUCKET_URL"
 
 class BucketError(Exception):
     pass
+
+
+class Listed(NamedTuple):
+    key: str
+    modified_at: datetime
 
 
 class Bucket:
@@ -32,8 +39,11 @@ class Bucket:
             raise BucketError(f"{self.url}: {err}") from err
 
     def glob(self, pattern: str) -> list[str]:
+        return [item.key for item in self.listed(pattern)]
+
+    def listed(self, pattern: str) -> list[Listed]:
         prefix = pattern.split("*", 1)[0]
-        keys: list[str] = []
+        items: list[Listed] = []
         token = None
         try:
             while True:
@@ -44,13 +54,13 @@ class Bucket:
                 for item in response.get("Contents", []):
                     key = item["Key"]
                     if fnmatch(key, pattern):
-                        keys.append(key)
+                        items.append(Listed(key, item["LastModified"]))
                 if not response.get("IsTruncated"):
                     break
                 token = response["NextContinuationToken"]
         except (BotoCoreError, ClientError) as err:
             raise BucketError(f"{self.url}: {err}") from err
-        return sorted(keys)
+        return sorted(items)
 
 
 def open() -> Bucket:
