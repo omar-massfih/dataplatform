@@ -29,6 +29,9 @@ package = false
 pythonpath = [".", ".github/scripts"]
 testpaths = ["tests"]
 
+[tool.ty.environment]
+extra-paths = [".github/scripts"]
+
 [tool.ruff]
 line-length = 100
 target-version = "py313"
