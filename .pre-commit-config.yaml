@@ -26,6 +26,11 @@ repos:
         entry: uv run python .github/scripts/check_import_aliases.py
         language: system
         pass_filenames: false
+      - id: check-unused-methods
+        name: check-unused-methods
+        entry: uv run python .github/scripts/check_unused_methods.py
+        language: system
+        pass_filenames: false
       - id: check-empty-init
         name: check-empty-init
         entry: uv run python .github/scripts/check_empty_init.py
