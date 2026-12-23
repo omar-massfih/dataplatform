@@ -11,6 +11,11 @@ repos:
         entry: uv run python .github/scripts/check_broad_except.py
         language: system
         pass_filenames: false
+      - id: check-private-imports
+        name: check-private-imports
+        entry: uv run python .github/scripts/check_private_imports.py
+        language: system
+        pass_filenames: false
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.17.7
     hooks:
