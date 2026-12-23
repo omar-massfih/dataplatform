@@ -135,6 +135,12 @@ def test_unsupported_file_type_fails_closed(tmp_path: Path) -> None:
     assert_message(tmp_path, "notes.txt", "plain text\n", "unsupported file type")
 
 
+def test_git_file_is_skipped(tmp_path: Path) -> None:
+    (tmp_path / ".git").write_text("gitdir: /tmp/repo.git\n", encoding="utf-8")
+    (tmp_path / "mod.py").write_text("value = 1\n", encoding="utf-8")
+    assert check_no_comments.check_tree(tmp_path) == []
+
+
 @pytest.mark.parametrize("name", ["AGENTS.md", "README.md"])
 def test_allowed_markdown_is_permitted(tmp_path: Path, name: str) -> None:
     (tmp_path / name).write_text("# Title\n\nProse is allowed.\n", encoding="utf-8")
