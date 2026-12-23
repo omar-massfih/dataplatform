@@ -9,6 +9,7 @@ def main() -> None:
     args = sys.argv[1:]
     if not args:
         raise ManifestError("expected a manifest path")
+
     for path in args:
         run(load(path))
 

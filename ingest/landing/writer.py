@@ -18,6 +18,7 @@ class Writer:
         now = datetime.now(ZoneInfo("Europe/Oslo"))
         name = f"{now:%Y%m%dT%H%M%S}.{uuid.uuid4().hex[:8]}"
         key = f"{self._source}/{table}/{now:%Y-%m-%d}/{name}.parquet"
+
         self._bucket.write(key, _parquet(rows))
         return key
 
@@ -25,4 +26,5 @@ class Writer:
 def _parquet(rows: list[dict]) -> bytes:
     buffer = BytesIO()
     pq.write_table(pa.Table.from_pylist(rows), buffer)
+
     return buffer.getvalue()

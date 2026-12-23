@@ -32,6 +32,7 @@ class Source:
     def records(self) -> Iterator[tuple[str, list[dict]]]:
         try:
             source = rest_api_source(self._spec)
+
             for resource in source.resources.values():
                 yield resource.table_name, list(resource)
         except DltException as err:
@@ -55,10 +56,12 @@ def load(path: str) -> Source:
 def _parse(doc: object, path: str) -> Source:
     if not isinstance(doc, dict):
         raise ManifestError(f"{path}: expected a mapping, got {type(doc).__name__}")
+
     try:
         validate_dict(_Manifest, doc, path)
     except DictValidationException as err:
         raise ManifestError(str(err)) from err
+
     name = doc["metadata"]["name"]
     if not name.strip():
         raise ManifestError(f"{path}: metadata.name: expected a non-empty string")
@@ -70,6 +73,7 @@ def _keys(spec: RESTAPIConfig) -> dict[str, list[str]]:
     default_table = defaults.get("table_name")
     default_key = _as_key(defaults.get("primary_key"))
     keys: dict[str, list[str]] = {}
+
     for resource in spec["resources"]:
         if isinstance(resource, str):
             table = default_table or resource
@@ -79,6 +83,7 @@ def _keys(spec: RESTAPIConfig) -> dict[str, list[str]]:
             key = _as_key(resource.get("primary_key")) or default_key
         if isinstance(table, str) and table and key:
             keys[table] = key
+
     return keys
 
 
