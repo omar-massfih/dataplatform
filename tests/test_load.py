@@ -75,9 +75,9 @@ def s3_bucket(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("AWS_ACCESS_KEY_ID", "testing")
     monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "testing")
     monkeypatch.setenv("AWS_DEFAULT_REGION", "us-east-1")
-    monkeypatch.setenv("DESTINATION__FILESYSTEM__BUCKET_URL", "s3://ingest-landing")
+    monkeypatch.setenv("DESTINATION__FILESYSTEM__BUCKET_URL", "s3://ingest")
     with mock_aws():
-        boto3.client("s3", region_name="us-east-1").create_bucket(Bucket="ingest-landing")
+        boto3.client("s3", region_name="us-east-1").create_bucket(Bucket="ingest")
         yield
 
 
@@ -175,11 +175,11 @@ def test_missing_bucket_url_is_a_bucket_error(
         load(source)
 
 
-def test_missing_landed_files_is_a_load_error(
+def test_missing_raw_files_is_a_load_error(
     tmp_path: Path, holidays_api: str, s3_bucket: None, sqlite_db: Path
 ) -> None:
     source = load_manifest(write_manifest(tmp_path, source_name(tmp_path), holidays_api))
-    with pytest.raises(LoadError, match="no landed files"):
+    with pytest.raises(LoadError, match="no raw files"):
         load(source)
 
 

@@ -7,8 +7,8 @@ import pytest
 from moto import mock_aws
 from pyarrow.parquet import read_table
 
-from ingest.bucket import open_bucket
-from ingest.landing.writer import Writer
+from ingest.bucket import BucketError, open_bucket
+from ingest.raw.writer import write_raw_file
 
 ROWS = [
     {"date": "2026-05-17", "local_name": "Syttende mai"},
@@ -21,9 +21,9 @@ def s3_bucket(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("AWS_ACCESS_KEY_ID", "testing")
     monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "testing")
     monkeypatch.setenv("AWS_DEFAULT_REGION", "us-east-1")
-    monkeypatch.setenv("DESTINATION__FILESYSTEM__BUCKET_URL", "s3://ingest-landing")
+    monkeypatch.setenv("DESTINATION__FILESYSTEM__BUCKET_URL", "s3://ingest")
     with mock_aws():
-        boto3.client("s3", region_name="us-east-1").create_bucket(Bucket="ingest-landing")
+        boto3.client("s3", region_name="us-east-1").create_bucket(Bucket="ingest")
         yield
 
 
@@ -32,8 +32,8 @@ def read_rows(key: str) -> list[dict]:
     return table.to_pylist()
 
 
-def test_write_lands_parquet_under_the_source_table_and_date(s3_bucket: None) -> None:
-    key = Writer(open_bucket(), "holidays").write("public_holidays", ROWS)
+def test_write_raw_file_stores_parquet_under_the_source_table_and_date(s3_bucket: None) -> None:
+    key = write_raw_file("holidays", "public_holidays", ROWS)
     source, table, day, name = key.split("/")
     oslo_today = datetime.now(ZoneInfo("Europe/Oslo")).strftime("%Y-%m-%d")
     assert source == "holidays"
@@ -43,18 +43,23 @@ def test_write_lands_parquet_under_the_source_table_and_date(s3_bucket: None) ->
     assert read_rows(key) == ROWS
 
 
-def test_write_adds_no_columns(s3_bucket: None) -> None:
-    key = Writer(open_bucket(), "holidays").write("public_holidays", ROWS)
+def test_write_raw_file_adds_no_columns(s3_bucket: None) -> None:
+    key = write_raw_file("holidays", "public_holidays", ROWS)
     table = read_table(BytesIO(open_bucket().read(key)))
     assert table.column_names == ["date", "local_name"]
 
 
-def test_second_write_appends_a_new_file(s3_bucket: None) -> None:
-    writer = Writer(open_bucket(), "holidays")
-    first = writer.write("public_holidays", ROWS)
-    second = writer.write("public_holidays", ROWS)
+def test_second_write_raw_file_appends_a_new_file(s3_bucket: None) -> None:
+    first = write_raw_file("holidays", "public_holidays", ROWS)
+    second = write_raw_file("holidays", "public_holidays", ROWS)
     keys = open_bucket().glob("holidays/public_holidays/*/*.parquet")
     assert first != second
     assert keys == sorted([first, second])
     assert read_rows(first) == ROWS
     assert read_rows(second) == ROWS
+
+
+def test_missing_bucket_url_is_a_bucket_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("DESTINATION__FILESYSTEM__BUCKET_URL", raising=False)
+    with pytest.raises(BucketError, match="DESTINATION__FILESYSTEM__BUCKET_URL"):
+        write_raw_file("holidays", "public_holidays", ROWS)
