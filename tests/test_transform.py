@@ -10,9 +10,9 @@ from dlt.destinations import sqlalchemy
 from moto import mock_aws
 
 from ingest.extract import extract
-from ingest.landing.land import land
-from ingest.load import LOAD_TIMESTAMP_COLUMN, LoadError, load
+from ingest.load import load
 from ingest.manifest import load_manifest
+from ingest.transform import TRANSFORM_TIMESTAMP_COLUMN, TransformError, transform
 
 ROWS = [("2026-05-17", "Syttende mai")]
 
@@ -116,81 +116,81 @@ def table_count(path: Path, dataset: str) -> int:
         return int(conn.execute("select count(*) from public_holidays").fetchone()[0])
 
 
-def loaded_stamps(path: Path, dataset: str) -> list[str]:
+def transformed_stamps(path: Path, dataset: str) -> list[str]:
     db = path.with_name(f"{path.stem}__{dataset}.db")
     with sqlite3.connect(db) as conn:
-        rows = conn.execute(f"select {LOAD_TIMESTAMP_COLUMN} from public_holidays").fetchall()
+        rows = conn.execute(f"select {TRANSFORM_TIMESTAMP_COLUMN} from public_holidays").fetchall()
         return [str(stamp) for (stamp,) in rows]
 
 
-def test_load_merges_extracted_rows(
+def test_transform_merges_loaded_rows(
     tmp_path: Path, holidays_api: str, s3_bucket: None, sqlite_db: Path
 ) -> None:
     name = source_name(tmp_path)
     source = load_manifest(write_manifest(tmp_path, name, holidays_api))
-    land(source)
     extract(source)
     load(source)
-    assert table_rows(sqlite_db, f"{name}_load") == ROWS
-    assert all(loaded_stamps(sqlite_db, f"{name}_load"))
+    transform(source)
+    assert table_rows(sqlite_db, f"{name}_transform") == ROWS
+    assert all(transformed_stamps(sqlite_db, f"{name}_transform"))
     assert table_count(sqlite_db, name) == 1
 
 
-def test_two_landings_before_extract_keep_one_loaded_row(
+def test_two_extracts_before_load_keep_one_transformed_row(
     tmp_path: Path, holidays_api: str, s3_bucket: None, sqlite_db: Path
 ) -> None:
     name = source_name(tmp_path)
     source = load_manifest(write_manifest(tmp_path, name, holidays_api))
-    land(source)
-    land(source)
+    extract(source)
     extract(source)
     load(source)
+    transform(source)
     assert table_count(sqlite_db, name) == 2
-    assert table_count(sqlite_db, f"{name}_load") == 1
-    assert table_rows(sqlite_db, f"{name}_load") == ROWS
+    assert table_count(sqlite_db, f"{name}_transform") == 1
+    assert table_rows(sqlite_db, f"{name}_transform") == ROWS
 
 
-def test_second_extract_keeps_one_loaded_row(
+def test_second_load_keeps_one_transformed_row(
     tmp_path: Path, holidays_api: str, s3_bucket: None, sqlite_db: Path
 ) -> None:
     name = source_name(tmp_path)
     source = load_manifest(write_manifest(tmp_path, name, holidays_api))
-    land(source)
     extract(source)
     load(source)
-    land(source)
+    transform(source)
     extract(source)
     load(source)
+    transform(source)
     assert table_count(sqlite_db, name) == 2
-    assert table_count(sqlite_db, f"{name}_load") == 1
-    assert table_rows(sqlite_db, f"{name}_load") == ROWS
+    assert table_count(sqlite_db, f"{name}_transform") == 1
+    assert table_rows(sqlite_db, f"{name}_transform") == ROWS
 
 
-def test_missing_credentials_is_a_load_error(
+def test_missing_credentials_is_a_transform_error(
     tmp_path: Path, holidays_api: str, s3_bucket: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("DESTINATION__POSTGRES__CREDENTIALS", raising=False)
     source = load_manifest(write_manifest(tmp_path, source_name(tmp_path), holidays_api))
-    land(source)
-    with pytest.raises(LoadError, match="DESTINATION__POSTGRES__CREDENTIALS"):
-        load(source)
+    extract(source)
+    with pytest.raises(TransformError, match="DESTINATION__POSTGRES__CREDENTIALS"):
+        transform(source)
 
 
-def test_missing_extracted_tables_is_a_load_error(
+def test_missing_loaded_tables_is_a_transform_error(
     tmp_path: Path, holidays_api: str, s3_bucket: None, sqlite_db: Path
 ) -> None:
     source = load_manifest(write_manifest(tmp_path, source_name(tmp_path), holidays_api))
-    land(source)
-    with pytest.raises(LoadError, match="no extracted tables"):
-        load(source)
+    extract(source)
+    with pytest.raises(TransformError, match="no loaded tables"):
+        transform(source)
 
 
-def test_missing_primary_key_is_a_load_error(
+def test_missing_primary_key_is_a_transform_error(
     tmp_path: Path, holidays_api: str, s3_bucket: None, sqlite_db: Path
 ) -> None:
     name = source_name(tmp_path)
     source = load_manifest(write_manifest(tmp_path, name, holidays_api, primary_key=False))
-    land(source)
     extract(source)
-    with pytest.raises(LoadError, match="primary key"):
-        load(source)
+    load(source)
+    with pytest.raises(TransformError, match="primary key"):
+        transform(source)

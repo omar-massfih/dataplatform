@@ -13,12 +13,12 @@ from moto import mock_aws
 from pyarrow.parquet import read_table
 
 from ingest.bucket import BucketError, open_bucket
-from ingest.extract import ExtractError
 from ingest.ingest_runner.main import main
+from ingest.load import LoadError
 from ingest.manifest import ManifestError
 
 ROWS = [{"date": "2026-05-17", "localName": "Syttende mai"}]
-EXTRACTED = [("2026-05-17", "Syttende mai")]
+LOADED = [("2026-05-17", "Syttende mai")]
 
 
 def write_manifest(tmp_path: Path, name: str, text: str) -> str:
@@ -129,7 +129,7 @@ def read_rows(key: str) -> list[dict]:
     return table.to_pylist()
 
 
-def extracted_rows(path: Path, dataset: str) -> list[tuple[str, str]]:
+def loaded_rows(path: Path, dataset: str) -> list[tuple[str, str]]:
     db = path.with_name(f"{path.stem}__{dataset}.db")
     with sqlite3.connect(db) as conn:
         rows = conn.execute(
@@ -138,7 +138,7 @@ def extracted_rows(path: Path, dataset: str) -> list[tuple[str, str]]:
         return [(str(date), str(name)) for date, name in rows]
 
 
-def test_main_lands_extracts_and_loads_one_manifest(
+def test_main_extracts_loads_and_transforms_one_manifest(
     tmp_path: Path,
     holidays_api: str,
     s3_bucket: None,
@@ -152,11 +152,11 @@ def test_main_lands_extracts_and_loads_one_manifest(
     keys = open_bucket().glob(f"{name}/public_holidays/*/*.parquet")
     assert len(keys) == 1
     assert read_rows(keys[0]) == ROWS
-    assert extracted_rows(sqlite_db, name) == EXTRACTED
-    assert extracted_rows(sqlite_db, f"{name}_load") == EXTRACTED
+    assert loaded_rows(sqlite_db, name) == LOADED
+    assert loaded_rows(sqlite_db, f"{name}_transform") == LOADED
 
 
-def test_main_lands_extracts_and_loads_several_manifests(
+def test_main_extracts_loads_and_transforms_several_manifests(
     tmp_path: Path,
     holidays_api: str,
     s3_bucket: None,
@@ -175,10 +175,10 @@ def test_main_lands_extracts_and_loads_several_manifests(
     assert len(weather_keys) == 1
     assert read_rows(holidays_keys[0]) == ROWS
     assert read_rows(weather_keys[0]) == ROWS
-    assert extracted_rows(sqlite_db, holidays) == EXTRACTED
-    assert extracted_rows(sqlite_db, weather) == EXTRACTED
-    assert extracted_rows(sqlite_db, f"{holidays}_load") == EXTRACTED
-    assert extracted_rows(sqlite_db, f"{weather}_load") == EXTRACTED
+    assert loaded_rows(sqlite_db, holidays) == LOADED
+    assert loaded_rows(sqlite_db, weather) == LOADED
+    assert loaded_rows(sqlite_db, f"{holidays}_transform") == LOADED
+    assert loaded_rows(sqlite_db, f"{weather}_transform") == LOADED
 
 
 def test_main_without_paths_is_a_manifest_error(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -227,7 +227,7 @@ def test_main_missing_bucket_url_is_a_bucket_error(
         main()
 
 
-def test_main_missing_credentials_is_an_extract_error(
+def test_main_missing_credentials_is_a_load_error(
     tmp_path: Path,
     holidays_api: str,
     s3_bucket: None,
@@ -237,7 +237,7 @@ def test_main_missing_credentials_is_an_extract_error(
     name = source_name(tmp_path, "holidays")
     path = write_manifest(tmp_path, "holidays.yaml", manifest(name, holidays_api))
     set_argv(monkeypatch, path)
-    with pytest.raises(ExtractError, match="DESTINATION__POSTGRES__CREDENTIALS"):
+    with pytest.raises(LoadError, match="DESTINATION__POSTGRES__CREDENTIALS"):
         main()
     keys = open_bucket().glob(f"{name}/public_holidays/*/*.parquet")
     assert len(keys) == 1

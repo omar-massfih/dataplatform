@@ -3,7 +3,7 @@ from ingest.landing.writer import Writer
 from ingest.manifest import Source
 
 
-def land(source: Source) -> None:
+def extract(source: Source) -> None:
     writer = Writer(open_bucket(), source.name)
 
     for table, rows in source.records():

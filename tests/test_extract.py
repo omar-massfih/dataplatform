@@ -10,7 +10,7 @@ from moto import mock_aws
 from pyarrow.parquet import read_table
 
 from ingest.bucket import BucketError, open_bucket
-from ingest.landing.land import land
+from ingest.extract import extract
 from ingest.manifest import ManifestError, load_manifest
 
 ROWS = [{"date": "2026-05-17", "localName": "Syttende mai"}]
@@ -107,19 +107,21 @@ def read_rows(key: str) -> list[dict]:
     return table.to_pylist()
 
 
-def test_lands_records_as_parquet(tmp_path: Path, holidays_api: str, s3_bucket: None) -> None:
-    land(load_manifest(write_manifest(tmp_path, manifest(holidays_api))))
+def test_extracts_records_as_parquet(tmp_path: Path, holidays_api: str, s3_bucket: None) -> None:
+    extract(load_manifest(write_manifest(tmp_path, manifest(holidays_api))))
     keys = landed_keys()
     assert len(keys) == 2
     assert read_rows(keys[0]) == ROWS
     assert read_rows(keys[1]) == ROWS
 
 
-def test_second_land_appends_new_files(tmp_path: Path, holidays_api: str, s3_bucket: None) -> None:
+def test_second_extract_appends_new_files(
+    tmp_path: Path, holidays_api: str, s3_bucket: None
+) -> None:
     source = load_manifest(write_manifest(tmp_path, manifest(holidays_api)))
-    land(source)
+    extract(source)
     first = landed_keys()
-    land(source)
+    extract(source)
     keys = landed_keys()
     assert len(first) == 2
     assert len(keys) == 4
@@ -131,7 +133,7 @@ def test_fetch_failure_is_a_manifest_error(
 ) -> None:
     source = load_manifest(write_manifest(tmp_path, manifest(missing_api)))
     with pytest.raises(ManifestError):
-        land(source)
+        extract(source)
     assert landed_keys() == []
 
 
@@ -141,4 +143,4 @@ def test_missing_bucket_url_is_a_bucket_error(
     monkeypatch.delenv("DESTINATION__FILESYSTEM__BUCKET_URL", raising=False)
     source = load_manifest(write_manifest(tmp_path, manifest(holidays_api)))
     with pytest.raises(BucketError, match="DESTINATION__FILESYSTEM__BUCKET_URL"):
-        land(source)
+        extract(source)

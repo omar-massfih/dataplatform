@@ -3,48 +3,48 @@ from zoneinfo import ZoneInfo
 
 import dlt
 
-from ingest.extract import EXTRACT_TIMESTAMP_COLUMN, ExtractError, extracted_tables
+from ingest.load import LOAD_TIMESTAMP_COLUMN, LoadError, loaded_tables
 from ingest.manifest import Source
 from ingest.warehouse import WarehouseError, write
 
-LOAD_TIMESTAMP_COLUMN = "loaded_at"
-_PIPELINE_SUFFIX = "_load"
+TRANSFORM_TIMESTAMP_COLUMN = "transformed_at"
+_PIPELINE_SUFFIX = "_transform"
 
 
-class LoadError(Exception):
+class TransformError(Exception):
     pass
 
 
-def load(source: Source) -> None:
+def transform(source: Source) -> None:
     try:
-        extracted = extracted_tables(source)
-        loaded_at = datetime.now(ZoneInfo("Europe/Oslo"))
-        resources = _resources(source, extracted, loaded_at)
+        loaded = loaded_tables(source)
+        transformed_at = datetime.now(ZoneInfo("Europe/Oslo"))
+        resources = _resources(source, loaded, transformed_at)
         name = f"{source.name}{_PIPELINE_SUFFIX}"
         write(name, name, resources)
-    except ExtractError as err:
-        raise LoadError(f"{source.name}: {err}") from err
+    except LoadError as err:
+        raise TransformError(f"{source.name}: {err}") from err
     except WarehouseError as err:
-        raise LoadError(f"{source.name}: {err}") from err
+        raise TransformError(f"{source.name}: {err}") from err
 
 
 def _resources(
-    source: Source, extracted: dict[str, list[dict]], loaded_at: datetime
+    source: Source, loaded: dict[str, list[dict]], transformed_at: datetime
 ) -> list[object]:
-    if not extracted:
-        raise LoadError(f"{source.name}: no extracted tables")
+    if not loaded:
+        raise TransformError(f"{source.name}: no loaded tables")
 
     resources: list[object] = []
-    for name, rows in extracted.items():
+    for name, rows in loaded.items():
         primary_key = source.key(name)
         if not primary_key:
-            raise LoadError(f"{source.name}: {name}: expected a primary key")
-        resources.append(_resource(name, _stamp(rows, loaded_at), primary_key))
+            raise TransformError(f"{source.name}: {name}: expected a primary key")
+        resources.append(_resource(name, _stamp(rows, transformed_at), primary_key))
     return resources
 
 
-def _stamp(rows: list[dict], loaded_at: datetime) -> list[dict]:
-    return [{**row, LOAD_TIMESTAMP_COLUMN: loaded_at} for row in rows]
+def _stamp(rows: list[dict], transformed_at: datetime) -> list[dict]:
+    return [{**row, TRANSFORM_TIMESTAMP_COLUMN: transformed_at} for row in rows]
 
 
 def _resource(name: str, rows: list[dict], primary_key: list[str]) -> object:
@@ -52,9 +52,9 @@ def _resource(name: str, rows: list[dict], primary_key: list[str]) -> object:
         name=name,
         write_disposition="merge",
         primary_key=primary_key,
-        columns={EXTRACT_TIMESTAMP_COLUMN: {"dedup_sort": "desc"}},
+        columns={LOAD_TIMESTAMP_COLUMN: {"dedup_sort": "desc"}},
     )
-    def loaded() -> object:
+    def transformed() -> object:
         yield rows
 
-    return loaded()
+    return transformed()
