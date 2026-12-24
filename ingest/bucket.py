@@ -33,7 +33,10 @@ class Bucket:
         return response["Body"].read()
 
     def glob(self, pattern: str) -> list[str]:
-        return [item.key for item in self.listed(pattern)]
+        keys = []
+        for item in self.listed(pattern):
+            keys.append(item.key)
+        return keys
 
     def listed(self, pattern: str) -> list[Listed]:
         prefix = pattern.split("*", 1)[0]

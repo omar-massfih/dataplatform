@@ -16,7 +16,10 @@ def findings_for(tmp_path: Path, name: str, text: str) -> list[check_no_comments
 
 def assert_message(tmp_path: Path, name: str, text: str) -> None:
     findings = findings_for(tmp_path, name, text)
-    assert MESSAGE in [finding.message for finding in findings]
+    messages = []
+    for finding in findings:
+        messages.append(finding.message)
+    assert MESSAGE in messages
 
 
 def assert_clean(tmp_path: Path, name: str, text: str) -> None:

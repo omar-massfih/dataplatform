@@ -72,7 +72,10 @@ def resolve_from(current: str, module: str | None, level: int) -> str | None:
 
 def imported_modules(current: str, node: ast.Import | ast.ImportFrom) -> list[str]:
     if isinstance(node, ast.Import):
-        return [alias.name for alias in node.names]
+        names = []
+        for alias in node.names:
+            names.append(alias.name)
+        return names
     resolved = resolve_from(current, node.module, node.level)
     if resolved is None:
         return []

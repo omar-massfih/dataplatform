@@ -41,8 +41,11 @@ def _tables(pipeline: dlt.Pipeline) -> dict[str, list[dict]]:
     for name in dataset.schema.data_table_names():
         table = dataset.table(name).arrow()
         rows = [] if table is None else table.to_pylist()
-        tables[name] = [
-            {key: value for key, value in row.items() if not key.startswith("_dlt")} for row in rows
-        ]
+        stripped = []
+        for row in rows:
+            stripped.append(
+                {key: value for key, value in row.items() if not key.startswith("_dlt")}
+            )
+        tables[name] = stripped
 
     return tables

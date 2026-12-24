@@ -16,7 +16,10 @@ def findings_for(tmp_path: Path, name: str, text: str) -> list[check_no_comments
 
 def assert_message(tmp_path: Path, name: str, text: str, message: str) -> None:
     findings = findings_for(tmp_path, name, text)
-    assert [finding.message for finding in findings] == [message]
+    messages = []
+    for finding in findings:
+        messages.append(finding.message)
+    assert messages == [message]
 
 
 def assert_clean(tmp_path: Path, name: str, text: str) -> None:
@@ -156,7 +159,10 @@ def test_nested_markdown_is_forbidden(tmp_path: Path) -> None:
     nested.mkdir()
     (nested / "README.md").write_text("# Nested\n", encoding="utf-8")
     findings = check_no_comments.check_tree(tmp_path)
-    assert [finding.message for finding in findings] == ["markdown file is not allowed"]
+    messages = []
+    for finding in findings:
+        messages.append(finding.message)
+    assert messages == ["markdown file is not allowed"]
 
 
 def test_clean_repo_passes() -> None:

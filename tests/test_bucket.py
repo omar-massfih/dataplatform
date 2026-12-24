@@ -41,7 +41,10 @@ def test_listed_returns_keys_and_modification_times(s3_bucket: None) -> None:
     bucket.write("holidays/public_holidays/b.bin", b"b")
     bucket.write("other/table/c.bin", b"c")
     listed = bucket.listed("holidays/public_holidays/*.bin")
-    assert [item.key for item in listed] == [
+    keys = []
+    for item in listed:
+        keys.append(item.key)
+    assert keys == [
         "holidays/public_holidays/a.bin",
         "holidays/public_holidays/b.bin",
     ]

@@ -49,7 +49,10 @@ def test_read_raw_file_returns_each_raw_file(s3_bucket: None) -> None:
     first = write_raw_file("holidays", "public_holidays", ROWS)
     second = write_raw_file("holidays", "public_holidays", ROWS)
     files = raw_files("holidays")
-    assert [file.key for file in files] == sorted([first, second])
+    keys = []
+    for file in files:
+        keys.append(file.key)
+    assert keys == sorted([first, second])
     assert all(read_raw_file(file.key).rows == ROWS for file in files)
 
 

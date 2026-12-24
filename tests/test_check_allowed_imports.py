@@ -16,7 +16,10 @@ def findings_for(tmp_path: Path, name: str, text: str) -> list[check_no_comments
 
 def test_forbidden_extract_import_of_load(tmp_path: Path) -> None:
     findings = findings_for(tmp_path, "ingest/extract.py", "from ingest.load import load\n")
-    assert [finding.message for finding in findings] == [MESSAGE]
+    messages = []
+    for finding in findings:
+        messages.append(finding.message)
+    assert messages == [MESSAGE]
 
 
 def test_allowed_current_import(tmp_path: Path) -> None:
@@ -35,7 +38,10 @@ def test_raw_can_import_bucket(tmp_path: Path) -> None:
 
 def test_raw_cannot_import_load(tmp_path: Path) -> None:
     findings = findings_for(tmp_path, "ingest/raw.py", "from ingest.load import load\n")
-    assert [finding.message for finding in findings] == [MESSAGE]
+    messages = []
+    for finding in findings:
+        messages.append(finding.message)
+    assert messages == [MESSAGE]
 
 
 def test_clean_repo_passes() -> None:
