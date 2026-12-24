@@ -25,11 +25,11 @@ dev = [
 package = false
 
 [tool.pytest.ini_options]
-pythonpath = ["..", "../.github/scripts", "../.github/scripts/shared", "../.github/scripts/ingestion", "../.github/scripts/transformation"]
-testpaths = ["tests", "../tests"]
+pythonpath = [".."]
+testpaths = ["tests"]
 
 [tool.ty.environment]
-extra-paths = ["..", "tests", "../tests", "../transformation/tests", "../.github/scripts", "../.github/scripts/shared", "../.github/scripts/ingestion", "../.github/scripts/transformation"]
+extra-paths = ["..", "tests"]
 
 [tool.ruff]
 line-length = 100

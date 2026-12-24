@@ -35,9 +35,13 @@ jobs:
           python-version: "3.13"
       - run: uv sync --frozen --directory ingestion
       - run: uv sync --frozen --directory transformation
-      - run: uv run --directory ingestion python ../.github/scripts/run.py ..
+      - run: uv sync --frozen --directory checks
+      - run: uv run --directory checks python run.py ..
       - run: uv run --directory ingestion ruff check ..
       - run: uv run --directory ingestion ruff format --check ..
-      - run: uv run --directory ingestion ty check . tests ../tests ../transformation/tests ../.github/scripts ../.github/scripts/shared ../.github/scripts/ingestion ../.github/scripts/transformation
+      - run: uv run --directory ingestion ty check . tests
+      - run: uv run --directory transformation ty check tests
+      - run: uv run --directory checks ty check . tests shared ingestion transformation
       - run: uv run --directory ingestion pytest
       - run: uv run --directory transformation pytest
+      - run: uv run --directory checks pytest
