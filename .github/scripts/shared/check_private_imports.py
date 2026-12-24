@@ -6,50 +6,50 @@ from pathlib import Path
 
 import check_no_comments
 
-BROAD_NAMES = {"Exception", "BaseException"}
-MESSAGE = "catch Exception only at the top"
+MESSAGE = "private import is forbidden"
 
 
 def repo_root() -> Path:
-    return Path(__file__).resolve().parents[1]
+    return Path(__file__).resolve().parents[3]
 
 
-def is_broad(node: ast.expr | None) -> bool:
-    if node is None:
-        return True
-    if isinstance(node, ast.Name):
-        return node.id in BROAD_NAMES
-    if isinstance(node, ast.Attribute):
-        return node.attr in BROAD_NAMES
-    if isinstance(node, ast.Tuple):
-        return any(is_broad(elt) for elt in node.elts)
-    return False
+def is_dunder(name: str) -> bool:
+    return len(name) > 4 and name.startswith("__") and name.endswith("__")
 
 
-class BroadExceptVisitor(ast.NodeVisitor):
+def is_private(name: str) -> bool:
+    return name.startswith("_") and not is_dunder(name)
+
+
+def module_is_private(module: str | None) -> bool:
+    if not module:
+        return False
+    return any(is_private(part) for part in module.split("."))
+
+
+class PrivateImportVisitor(ast.NodeVisitor):
     def __init__(self, path: str) -> None:
         self.path = path
-        self.depth = 0
         self.findings: list[check_no_comments.Finding] = []
 
-    def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
-        self.depth += 1
-        self.generic_visit(node)
-        self.depth -= 1
+    def add(self, node: ast.Import | ast.ImportFrom) -> None:
+        self.findings.append(check_no_comments.Finding(self.path, node.lineno, MESSAGE))
 
-    def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
-        self.depth += 1
+    def visit_Import(self, node: ast.Import) -> None:
+        for alias in node.names:
+            if module_is_private(alias.name):
+                self.add(node)
+                break
         self.generic_visit(node)
-        self.depth -= 1
 
-    def visit_ClassDef(self, node: ast.ClassDef) -> None:
-        self.depth += 1
-        self.generic_visit(node)
-        self.depth -= 1
-
-    def visit_ExceptHandler(self, node: ast.ExceptHandler) -> None:
-        if self.depth > 0 and is_broad(node.type):
-            self.findings.append(check_no_comments.Finding(self.path, node.lineno, MESSAGE))
+    def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
+        if module_is_private(node.module):
+            self.add(node)
+        else:
+            for alias in node.names:
+                if alias.name != "*" and is_private(alias.name):
+                    self.add(node)
+                    break
         self.generic_visit(node)
 
 
@@ -59,7 +59,7 @@ def check_python(path: Path, root: Path) -> list[check_no_comments.Finding]:
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     except (SyntaxError, UnicodeDecodeError) as err:
         return [check_no_comments.Finding(relative, 1, f"could not parse Python: {err}")]
-    visitor = BroadExceptVisitor(relative)
+    visitor = PrivateImportVisitor(relative)
     visitor.visit(tree)
     return visitor.findings
 

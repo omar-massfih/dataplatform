@@ -3,12 +3,12 @@ repos:
     hooks:
       - id: checks
         name: checks
-        entry: uv run --directory ingestion python ../checks/run.py ..
+        entry: uv run --directory ingestion python ../.github/scripts/run.py ..
         language: system
         pass_filenames: false
       - id: ty
         name: ty
-        entry: uv run --directory ingestion ty check . ../tests ../checks checks ../transformation/checks
+        entry: uv run --directory ingestion ty check . tests ../tests ../transformation/tests ../.github/scripts ../.github/scripts/shared ../.github/scripts/ingestion ../.github/scripts/transformation
         language: system
         pass_filenames: false
       - id: ruff-check

@@ -81,7 +81,7 @@ class Finding:
 
 
 def repo_root() -> Path:
-    return Path(__file__).resolve().parents[1]
+    return Path(__file__).resolve().parents[3]
 
 
 def rel(path: Path, root: Path) -> str:

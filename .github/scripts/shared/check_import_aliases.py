@@ -6,20 +6,33 @@ from pathlib import Path
 
 import check_no_comments
 
-MESSAGE = "list comprehension is forbidden"
+MESSAGE = "import alias is forbidden"
 
 
 def repo_root() -> Path:
-    return Path(__file__).resolve().parents[1]
+    return Path(__file__).resolve().parents[3]
 
 
-class ListComprehensionVisitor(ast.NodeVisitor):
+class ImportAliasVisitor(ast.NodeVisitor):
     def __init__(self, path: str) -> None:
         self.path = path
         self.findings: list[check_no_comments.Finding] = []
 
-    def visit_ListComp(self, node: ast.ListComp) -> None:
+    def add(self, node: ast.Import | ast.ImportFrom) -> None:
         self.findings.append(check_no_comments.Finding(self.path, node.lineno, MESSAGE))
+
+    def visit_Import(self, node: ast.Import) -> None:
+        for alias in node.names:
+            if alias.asname is not None:
+                self.add(node)
+                break
+        self.generic_visit(node)
+
+    def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
+        for alias in node.names:
+            if alias.asname is not None:
+                self.add(node)
+                break
         self.generic_visit(node)
 
 
@@ -29,7 +42,7 @@ def check_python(path: Path, root: Path) -> list[check_no_comments.Finding]:
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     except (SyntaxError, UnicodeDecodeError) as err:
         return [check_no_comments.Finding(relative, 1, f"could not parse Python: {err}")]
-    visitor = ListComprehensionVisitor(relative)
+    visitor = ImportAliasVisitor(relative)
     visitor.visit(tree)
     return visitor.findings
 

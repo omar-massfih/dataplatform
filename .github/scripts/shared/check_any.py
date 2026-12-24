@@ -6,50 +6,36 @@ from pathlib import Path
 
 import check_no_comments
 
-MESSAGE = "private import is forbidden"
+MESSAGE = "Any is forbidden"
 
 
 def repo_root() -> Path:
-    return Path(__file__).resolve().parents[1]
+    return Path(__file__).resolve().parents[3]
 
 
-def is_dunder(name: str) -> bool:
-    return len(name) > 4 and name.startswith("__") and name.endswith("__")
-
-
-def is_private(name: str) -> bool:
-    return name.startswith("_") and not is_dunder(name)
-
-
-def module_is_private(module: str | None) -> bool:
-    if not module:
-        return False
-    return any(is_private(part) for part in module.split("."))
-
-
-class PrivateImportVisitor(ast.NodeVisitor):
+class AnyVisitor(ast.NodeVisitor):
     def __init__(self, path: str) -> None:
         self.path = path
         self.findings: list[check_no_comments.Finding] = []
 
-    def add(self, node: ast.Import | ast.ImportFrom) -> None:
+    def add(self, node: ast.stmt | ast.expr) -> None:
         self.findings.append(check_no_comments.Finding(self.path, node.lineno, MESSAGE))
 
-    def visit_Import(self, node: ast.Import) -> None:
+    def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
         for alias in node.names:
-            if module_is_private(alias.name):
+            if alias.name == "Any":
                 self.add(node)
                 break
         self.generic_visit(node)
 
-    def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
-        if module_is_private(node.module):
+    def visit_Name(self, node: ast.Name) -> None:
+        if node.id == "Any":
             self.add(node)
-        else:
-            for alias in node.names:
-                if alias.name != "*" and is_private(alias.name):
-                    self.add(node)
-                    break
+        self.generic_visit(node)
+
+    def visit_Attribute(self, node: ast.Attribute) -> None:
+        if node.attr == "Any":
+            self.add(node)
         self.generic_visit(node)
 
 
@@ -59,7 +45,7 @@ def check_python(path: Path, root: Path) -> list[check_no_comments.Finding]:
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     except (SyntaxError, UnicodeDecodeError) as err:
         return [check_no_comments.Finding(relative, 1, f"could not parse Python: {err}")]
-    visitor = PrivateImportVisitor(relative)
+    visitor = AnyVisitor(relative)
     visitor.visit(tree)
     return visitor.findings
 

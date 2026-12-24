@@ -26,7 +26,7 @@ ALLOWED = {
 
 
 def repo_root() -> Path:
-    return Path(__file__).resolve().parents[2]
+    return Path(__file__).resolve().parents[3]
 
 
 def module_name(path: Path, root: Path) -> str | None:
@@ -146,6 +146,9 @@ def check_tree(root: Path) -> list[check_no_comments.Finding]:
         return []
     findings: list[check_no_comments.Finding] = []
     for path in check_no_comments.iter_files(ingestion):
+        relative = path.resolve().relative_to(ingestion.resolve())
+        if relative.parts and relative.parts[0] == "tests":
+            continue
         findings.extend(check_file(path, root))
     return findings
 

@@ -39,7 +39,7 @@ TIER_NAME = re.compile(r"(^|_)(bronze|silver|gold)(_|$)", re.IGNORECASE)
 
 
 def repo_root() -> Path:
-    return Path(__file__).resolve().parents[2]
+    return Path(__file__).resolve().parents[3]
 
 
 def finding(path: str, line: int, message: str) -> check_no_comments.Finding:

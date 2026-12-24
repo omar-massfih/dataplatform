@@ -6,14 +6,14 @@ from pathlib import Path
 
 
 def repo_root() -> Path:
-    return Path(__file__).resolve().parents[1]
+    return Path(__file__).resolve().parents[2]
 
 
 def check_dirs(root: Path) -> list[Path]:
     return [
-        root / "checks",
-        root / "ingestion" / "checks",
-        root / "transformation" / "checks",
+        root / ".github" / "scripts" / "shared",
+        root / ".github" / "scripts" / "ingestion",
+        root / ".github" / "scripts" / "transformation",
     ]
 
 

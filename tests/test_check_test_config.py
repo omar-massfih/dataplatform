@@ -58,5 +58,29 @@ def test_non_test_file_is_ignored(tmp_path: Path) -> None:
     assert check_test_config.check_file(path, tmp_path) == []
 
 
+def test_ingestion_tests_are_checked(tmp_path: Path) -> None:
+    tests = tmp_path / "ingestion" / "tests"
+    tests.mkdir(parents=True)
+    path = tests / "test_source.py"
+    path.write_text('load_manifest("ingestion/source_config/holidays.yaml")\n', encoding="utf-8")
+    findings = check_test_config.check_file(path, tmp_path)
+    messages = []
+    for finding in findings:
+        messages.append(finding.message)
+    assert messages == [MESSAGE]
+
+
+def test_transformation_tests_are_checked(tmp_path: Path) -> None:
+    tests = tmp_path / "transformation" / "tests"
+    tests.mkdir(parents=True)
+    path = tests / "test_source.py"
+    path.write_text('load_manifest("ingestion/source_config/holidays.yaml")\n', encoding="utf-8")
+    findings = check_test_config.check_file(path, tmp_path)
+    messages = []
+    for finding in findings:
+        messages.append(finding.message)
+    assert messages == [MESSAGE]
+
+
 def test_clean_repo_passes() -> None:
     assert check_test_config.check_tree(ROOT) == []
