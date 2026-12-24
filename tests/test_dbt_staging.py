@@ -19,6 +19,13 @@ from ingestion.transform import transform
 PROJECT = Path(__file__).resolve().parents[1] / "transformation"
 ROWS = [("2026-05-17", "Syttende mai")]
 STATION_ROWS = [("6026", "Test station")]
+WEATHER_ROWS = [("SN18700:0", "2026-06-01T00:00:00+00:00")]
+WEATHER_COLUMNS = [
+    "source_id",
+    "reference_time",
+    "valid_from",
+    "valid_to",
+]
 STATION_COLUMNS = [
     "station_id",
     "name",
@@ -121,6 +128,33 @@ spec:
     return str(path)
 
 
+def write_weather_manifest(tmp_path: Path, base_url: str) -> str:
+    path = tmp_path / "weather.yaml"
+    path.write_text(
+        f"""
+apiVersion: ingestion.dataplatform/v1
+kind: RestApi
+metadata:
+  name: weather
+spec:
+  client:
+    base_url: {base_url}
+    paginator: single_page
+    auth: http_basic
+  resource_defaults:
+    table_name: weather_observations
+    primary_key: [source_id, reference_time]
+  resources:
+    - name: oslo_hourly
+      endpoint:
+        path: observations/v0.jsonld
+        data_selector: data
+""",
+        encoding="utf-8",
+    )
+    return str(path)
+
+
 class StationsHandler(BaseHTTPRequestHandler):
     name = "Test station"
 
@@ -149,6 +183,42 @@ class StationsHandler(BaseHTTPRequestHandler):
                         }
                     ]
                 }
+            }
+        ).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, format: str, *args: object) -> None:
+        return
+
+
+class WeatherHandler(BaseHTTPRequestHandler):
+    temperature = 12.3
+
+    def do_GET(self) -> None:
+        body = json.dumps(
+            {
+                "data": [
+                    {
+                        "sourceId": "SN18700:0",
+                        "referenceTime": "2026-06-01T00:00:00.000Z",
+                        "observations": [
+                            {
+                                "elementId": "air_temperature",
+                                "value": self.temperature,
+                                "unit": "degC",
+                            },
+                            {
+                                "elementId": "wind_speed",
+                                "value": 3.1,
+                                "unit": "m/s",
+                            },
+                        ],
+                    }
+                ]
             }
         ).encode()
         self.send_response(200)
@@ -194,6 +264,18 @@ def two_holidays_api() -> Iterator[str]:
 def stations_api() -> Iterator[str]:
     StationsHandler.name = "Test station"
     yield from serve(StationsHandler)
+
+
+@pytest.fixture
+def weather_api() -> Iterator[str]:
+    WeatherHandler.temperature = 12.3
+    yield from serve(WeatherHandler)
+
+
+@pytest.fixture
+def weather_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("CREDENTIALS__USERNAME", "client-id")
+    monkeypatch.setenv("CREDENTIALS__PASSWORD", "")
 
 
 @pytest.fixture
@@ -259,6 +341,13 @@ def run_dbt(tmp_path: Path) -> None:
 
 def ingest_stations(tmp_path: Path, stations_api: str) -> None:
     source = load_manifest(write_stations_manifest(tmp_path, stations_api))
+    extract(source)
+    load(source)
+    transform(source)
+
+
+def ingest_weather(tmp_path: Path, weather_api: str) -> None:
+    source = load_manifest(write_weather_manifest(tmp_path, weather_api))
     extract(source)
     load(source)
     transform(source)
@@ -387,6 +476,31 @@ def dim_station_columns(dbname: str) -> list[str]:
     return columns
 
 
+def weather_staging_rows(dbname: str) -> list[tuple[str, str]]:
+    with connect(dbname) as conn:
+        with conn.cursor() as cursor:
+            cursor.execute(
+                "select source_id, reference_time "
+                "from staging.stg_weather__weather_observations "
+                "order by source_id, reference_time"
+            )
+            rows = cursor.fetchall()
+    staged = []
+    for source_id, reference_time in rows:
+        staged.append((str(source_id), reference_time.isoformat()))
+    return staged
+
+
+def weather_staging_columns(dbname: str) -> list[str]:
+    with connect(dbname) as conn:
+        with conn.cursor() as cursor:
+            cursor.execute("select * from staging.stg_weather__weather_observations")
+            columns = []
+            for item in cursor.description:
+                columns.append(item[0])
+    return columns
+
+
 def dim_station_count(dbname: str) -> int:
     with connect(dbname) as conn:
         with conn.cursor() as cursor:
@@ -408,19 +522,32 @@ def dim_date_count(dbname: str) -> int:
 
 
 def test_staging_keeps_current_holiday_rows(
-    tmp_path: Path, holidays_api: str, stations_api: str, s3_bucket: None, postgres_db: str
+    tmp_path: Path,
+    holidays_api: str,
+    stations_api: str,
+    weather_api: str,
+    weather_credentials: None,
+    s3_bucket: None,
+    postgres_db: str,
 ) -> None:
     source = load_manifest(write_manifest(tmp_path, "holidays", holidays_api))
     extract(source)
     load(source)
     transform(source)
     ingest_stations(tmp_path, stations_api)
+    ingest_weather(tmp_path, weather_api)
     run_dbt(tmp_path)
     assert staging_rows(postgres_db) == ROWS
 
 
 def test_staging_drops_closed_holiday_versions(
-    tmp_path: Path, holidays_api: str, stations_api: str, s3_bucket: None, postgres_db: str
+    tmp_path: Path,
+    holidays_api: str,
+    stations_api: str,
+    weather_api: str,
+    weather_credentials: None,
+    s3_bucket: None,
+    postgres_db: str,
 ) -> None:
     source = load_manifest(write_manifest(tmp_path, "holidays", holidays_api, primary_key="[date]"))
     extract(source)
@@ -431,18 +558,26 @@ def test_staging_drops_closed_holiday_versions(
     load(source)
     transform(source)
     ingest_stations(tmp_path, stations_api)
+    ingest_weather(tmp_path, weather_api)
     run_dbt(tmp_path)
     assert staging_rows(postgres_db) == [("2026-05-17", "National day")]
 
 
 def test_dim_date_marks_holiday_and_non_holiday(
-    tmp_path: Path, holidays_api: str, stations_api: str, s3_bucket: None, postgres_db: str
+    tmp_path: Path,
+    holidays_api: str,
+    stations_api: str,
+    weather_api: str,
+    weather_credentials: None,
+    s3_bucket: None,
+    postgres_db: str,
 ) -> None:
     source = load_manifest(write_manifest(tmp_path, "holidays", holidays_api))
     extract(source)
     load(source)
     transform(source)
     ingest_stations(tmp_path, stations_api)
+    ingest_weather(tmp_path, weather_api)
     run_dbt(tmp_path)
     holiday = dim_date_row(postgres_db, "2026-05-17")
     other = dim_date_row(postgres_db, "2026-05-18")
@@ -476,33 +611,53 @@ def test_dim_date_marks_holiday_and_non_holiday(
 
 
 def test_dim_date_aggregates_two_holidays_on_one_date(
-    tmp_path: Path, two_holidays_api: str, stations_api: str, s3_bucket: None, postgres_db: str
+    tmp_path: Path,
+    two_holidays_api: str,
+    stations_api: str,
+    weather_api: str,
+    weather_credentials: None,
+    s3_bucket: None,
+    postgres_db: str,
 ) -> None:
     source = load_manifest(write_manifest(tmp_path, "holidays", two_holidays_api))
     extract(source)
     load(source)
     transform(source)
     ingest_stations(tmp_path, stations_api)
+    ingest_weather(tmp_path, weather_api)
     run_dbt(tmp_path)
     holiday = dim_date_row(postgres_db, "2026-05-17")
     assert holiday[7:10] == (True, 2, "Grunnlovsdag, Syttende mai")
 
 
 def test_staging_keeps_current_station_rows(
-    tmp_path: Path, holidays_api: str, stations_api: str, s3_bucket: None, postgres_db: str
+    tmp_path: Path,
+    holidays_api: str,
+    stations_api: str,
+    weather_api: str,
+    weather_credentials: None,
+    s3_bucket: None,
+    postgres_db: str,
 ) -> None:
     source = load_manifest(write_manifest(tmp_path, "holidays", holidays_api))
     extract(source)
     load(source)
     transform(source)
     ingest_stations(tmp_path, stations_api)
+    ingest_weather(tmp_path, weather_api)
     run_dbt(tmp_path)
     assert station_staging_rows(postgres_db) == STATION_ROWS
     assert station_staging_columns(postgres_db) == STATION_COLUMNS
 
 
 def test_staging_drops_closed_station_versions(
-    tmp_path: Path, holidays_api: str, stations_api: str, s3_bucket: None, postgres_db: str
+    tmp_path: Path,
+    holidays_api: str,
+    stations_api: str,
+    weather_api: str,
+    weather_credentials: None,
+    s3_bucket: None,
+    postgres_db: str,
 ) -> None:
     source = load_manifest(write_manifest(tmp_path, "holidays", holidays_api))
     extract(source)
@@ -511,18 +666,26 @@ def test_staging_drops_closed_station_versions(
     ingest_stations(tmp_path, stations_api)
     StationsHandler.name = "Renamed station"
     ingest_stations(tmp_path, stations_api)
+    ingest_weather(tmp_path, weather_api)
     run_dbt(tmp_path)
     assert station_staging_rows(postgres_db) == [("6026", "Renamed station")]
 
 
 def test_dim_station_keeps_current_station(
-    tmp_path: Path, holidays_api: str, stations_api: str, s3_bucket: None, postgres_db: str
+    tmp_path: Path,
+    holidays_api: str,
+    stations_api: str,
+    weather_api: str,
+    weather_credentials: None,
+    s3_bucket: None,
+    postgres_db: str,
 ) -> None:
     source = load_manifest(write_manifest(tmp_path, "holidays", holidays_api))
     extract(source)
     load(source)
     transform(source)
     ingest_stations(tmp_path, stations_api)
+    ingest_weather(tmp_path, weather_api)
     run_dbt(tmp_path)
     assert dim_station_count(postgres_db) == 1
     assert dim_station_row(postgres_db) == DIM_STATION_ROW
@@ -530,7 +693,13 @@ def test_dim_station_keeps_current_station(
 
 
 def test_dim_station_keeps_renamed_station(
-    tmp_path: Path, holidays_api: str, stations_api: str, s3_bucket: None, postgres_db: str
+    tmp_path: Path,
+    holidays_api: str,
+    stations_api: str,
+    weather_api: str,
+    weather_credentials: None,
+    s3_bucket: None,
+    postgres_db: str,
 ) -> None:
     source = load_manifest(write_manifest(tmp_path, "holidays", holidays_api))
     extract(source)
@@ -539,6 +708,7 @@ def test_dim_station_keeps_renamed_station(
     ingest_stations(tmp_path, stations_api)
     StationsHandler.name = "Renamed station"
     ingest_stations(tmp_path, stations_api)
+    ingest_weather(tmp_path, weather_api)
     run_dbt(tmp_path)
     renamed = (
         "6026",
@@ -552,3 +722,44 @@ def test_dim_station_keeps_renamed_station(
     )
     assert dim_station_count(postgres_db) == 1
     assert dim_station_row(postgres_db) == renamed
+
+
+def test_staging_keeps_current_weather_rows(
+    tmp_path: Path,
+    holidays_api: str,
+    stations_api: str,
+    weather_api: str,
+    weather_credentials: None,
+    s3_bucket: None,
+    postgres_db: str,
+) -> None:
+    source = load_manifest(write_manifest(tmp_path, "holidays", holidays_api))
+    extract(source)
+    load(source)
+    transform(source)
+    ingest_stations(tmp_path, stations_api)
+    ingest_weather(tmp_path, weather_api)
+    run_dbt(tmp_path)
+    assert weather_staging_rows(postgres_db) == WEATHER_ROWS
+    assert weather_staging_columns(postgres_db) == WEATHER_COLUMNS
+
+
+def test_staging_drops_closed_weather_versions(
+    tmp_path: Path,
+    holidays_api: str,
+    stations_api: str,
+    weather_api: str,
+    weather_credentials: None,
+    s3_bucket: None,
+    postgres_db: str,
+) -> None:
+    source = load_manifest(write_manifest(tmp_path, "holidays", holidays_api))
+    extract(source)
+    load(source)
+    transform(source)
+    ingest_stations(tmp_path, stations_api)
+    ingest_weather(tmp_path, weather_api)
+    WeatherHandler.temperature = 13.1
+    ingest_weather(tmp_path, weather_api)
+    run_dbt(tmp_path)
+    assert weather_staging_rows(postgres_db) == WEATHER_ROWS
