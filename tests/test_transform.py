@@ -12,7 +12,7 @@ from moto import mock_aws
 
 from ingestion.extract import extract
 from ingestion.load import load
-from ingestion.manifest import Source, load_manifest
+from ingestion.manifest import load_manifest
 from ingestion.transform import VALID_FROM_COLUMN, VALID_TO_COLUMN, transform
 from ingestion.warehouse import WarehouseError
 
@@ -83,9 +83,9 @@ def s3_bucket(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setenv("AWS_ACCESS_KEY_ID", "testing")
     monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "testing")
     monkeypatch.setenv("AWS_DEFAULT_REGION", "us-east-1")
-    monkeypatch.setenv("DESTINATION__FILESYSTEM__BUCKET_URL", "s3://ingest")
+    monkeypatch.setenv("DESTINATION__FILESYSTEM__BUCKET_URL", "s3://ingestion")
     with mock_aws():
-        boto3.client("s3", region_name="us-east-1").create_bucket(Bucket="ingest")
+        boto3.client("s3", region_name="us-east-1").create_bucket(Bucket="ingestion")
         yield
 
 
@@ -94,7 +94,7 @@ def sqlite_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     path = tmp_path / "warehouse.db"
     monkeypatch.setenv(
         "DESTINATION__POSTGRES__CREDENTIALS",
-        "postgresql://ingest:ingest@127.0.0.1/postgres",
+        "postgresql://ingestion:ingestion@127.0.0.1/postgres",
     )
 
     def destination(credentials: str) -> object:
@@ -106,11 +106,6 @@ def sqlite_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 def source_name(tmp_path: Path) -> str:
     return f"holidays_{tmp_path.name.replace('-', '_')}"
-
-
-def ingest(source: Source) -> None:
-    extract(source)
-    load(source)
 
 
 def transform_rows(path: Path, dataset: str) -> list[tuple[str, str, str, str | None]]:
@@ -141,7 +136,8 @@ def test_transform_opens_current_rows(
 ) -> None:
     name = source_name(tmp_path)
     source = load_manifest(write_manifest(tmp_path, name, holidays_api))
-    ingest(source)
+    extract(source)
+    load(source)
     transform(source)
     rows = transform_rows(sqlite_db, f"{name}_transform")
     current = []
@@ -157,7 +153,8 @@ def test_unchanged_rerun_keeps_valid_from(
 ) -> None:
     name = source_name(tmp_path)
     source = load_manifest(write_manifest(tmp_path, name, holidays_api))
-    ingest(source)
+    extract(source)
+    load(source)
     transform(source)
     first = transform_rows(sqlite_db, f"{name}_transform")
     extract(source)
@@ -171,10 +168,12 @@ def test_changed_row_closes_previous_version(
 ) -> None:
     name = source_name(tmp_path)
     source = load_manifest(write_manifest(tmp_path, name, holidays_api, primary_key="[date]"))
-    ingest(source)
+    extract(source)
+    load(source)
     transform(source)
     HolidaysHandler.local_name = "National day"
-    ingest(source)
+    extract(source)
+    load(source)
     transform(source)
     rows = transform_rows(sqlite_db, f"{name}_transform")
     assert len(rows) == 2

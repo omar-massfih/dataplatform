@@ -77,9 +77,9 @@ def s3_bucket(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setenv("AWS_ACCESS_KEY_ID", "testing")
     monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "testing")
     monkeypatch.setenv("AWS_DEFAULT_REGION", "us-east-1")
-    monkeypatch.setenv("DESTINATION__FILESYSTEM__BUCKET_URL", "s3://ingest")
+    monkeypatch.setenv("DESTINATION__FILESYSTEM__BUCKET_URL", "s3://ingestion")
     with mock_aws():
-        boto3.client("s3", region_name="us-east-1").create_bucket(Bucket="ingest")
+        boto3.client("s3", region_name="us-east-1").create_bucket(Bucket="ingestion")
         yield
 
 
@@ -88,7 +88,7 @@ def sqlite_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     path = tmp_path / "warehouse.db"
     monkeypatch.setenv(
         "DESTINATION__POSTGRES__CREDENTIALS",
-        "postgresql://ingest:ingest@127.0.0.1/postgres",
+        "postgresql://ingestion:ingestion@127.0.0.1/postgres",
     )
     monkeypatch.setattr(
         "ingestion.warehouse.postgres",
