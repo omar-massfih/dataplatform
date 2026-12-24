@@ -23,13 +23,21 @@ sources:
       - name: public_holidays
 """
 STAGING = """
-select *
+select
+    date,
+    local_name,
+    valid_from,
+    valid_to
 from {{ source('holidays_transform', 'public_holidays') }}
 where valid_to is null
 """
 DIM_DATE = """
-select *
+select
+    date,
+    local_name,
+    count(*) as holiday_count
 from {{ ref('stg_holidays__public_holidays') }}
+group by date, local_name
 """
 MACRO = """
 {% macro generate_schema_name(custom_schema_name, node) -%}
@@ -74,7 +82,9 @@ def test_staging_join_is_forbidden(tmp_path: Path) -> None:
         tmp_path,
         Path("transformation") / "models" / "staging" / "stg_holidays__public_holidays.sql",
         """
-select *
+select
+    holidays.date,
+    holidays.local_name
 from {{ source('holidays_transform', 'public_holidays') }} as holidays
 join {{ source('holidays_transform', 'public_holidays') }} as other
   on holidays.date = other.date
@@ -92,7 +102,9 @@ def test_staging_ref_is_forbidden(tmp_path: Path) -> None:
         tmp_path,
         Path("transformation") / "models" / "staging" / "stg_holidays__public_holidays.sql",
         """
-select *
+select
+    date,
+    local_name
 from {{ ref('dim_date') }}
 where valid_to is null
 """,
@@ -108,7 +120,9 @@ def test_staging_must_keep_current_rows(tmp_path: Path) -> None:
         tmp_path,
         Path("transformation") / "models" / "staging" / "stg_holidays__public_holidays.sql",
         """
-select *
+select
+    date,
+    local_name
 from {{ source('holidays_transform', 'public_holidays') }}
 """,
     )
@@ -123,7 +137,9 @@ def test_staging_must_read_transform_source(tmp_path: Path) -> None:
         tmp_path,
         Path("transformation") / "models" / "staging" / "stg_holidays__public_holidays.sql",
         """
-select *
+select
+    date,
+    local_name
 from {{ source('holidays_load', 'public_holidays') }}
 where valid_to is null
 """,
@@ -139,7 +155,9 @@ def test_marts_source_is_forbidden(tmp_path: Path) -> None:
         tmp_path,
         Path("transformation") / "models" / "marts" / "dim_date.sql",
         """
-select *
+select
+    date,
+    local_name
 from {{ source('holidays_transform', 'public_holidays') }}
 """,
     )
@@ -154,7 +172,9 @@ def test_fact_must_join_dim_date(tmp_path: Path) -> None:
         tmp_path,
         Path("transformation") / "models" / "marts" / "fct_trips.sql",
         """
-select *
+select
+    date,
+    local_name
 from {{ ref('stg_holidays__public_holidays') }}
 """,
     )
@@ -210,6 +230,54 @@ def test_missing_schema_macro_is_forbidden(tmp_path: Path) -> None:
     (tmp_path / "transformation" / "macros" / "generate_schema_name.sql").unlink()
     assert messages(check_dbt_architecture.check_tree(tmp_path)) == [
         check_dbt_architecture.SCHEMA_MESSAGE
+    ]
+
+
+def test_staging_select_star_is_forbidden(tmp_path: Path) -> None:
+    write_clean_tree(tmp_path)
+    write_file(
+        tmp_path,
+        Path("transformation") / "models" / "staging" / "stg_holidays__public_holidays.sql",
+        """
+select *
+from {{ source('holidays_transform', 'public_holidays') }}
+where valid_to is null
+""",
+    )
+    assert messages(check_dbt_architecture.check_tree(tmp_path)) == [
+        check_dbt_architecture.STAR_MESSAGE
+    ]
+
+
+def test_marts_select_star_is_forbidden(tmp_path: Path) -> None:
+    write_clean_tree(tmp_path)
+    write_file(
+        tmp_path,
+        Path("transformation") / "models" / "marts" / "dim_date.sql",
+        """
+select *
+from {{ ref('stg_holidays__public_holidays') }}
+""",
+    )
+    assert messages(check_dbt_architecture.check_tree(tmp_path)) == [
+        check_dbt_architecture.STAR_MESSAGE
+    ]
+
+
+def test_table_star_is_forbidden(tmp_path: Path) -> None:
+    write_clean_tree(tmp_path)
+    write_file(
+        tmp_path,
+        Path("transformation") / "models" / "staging" / "stg_holidays__public_holidays.sql",
+        """
+select
+    holidays.*
+from {{ source('holidays_transform', 'public_holidays') }} as holidays
+where valid_to is null
+""",
+    )
+    assert messages(check_dbt_architecture.check_tree(tmp_path)) == [
+        check_dbt_architecture.STAR_MESSAGE
     ]
 
 
