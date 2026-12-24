@@ -1,7 +1,7 @@
 import sys
 import traceback
 
-from ingestion.run import run
+from run import run
 
 
 def main() -> None:

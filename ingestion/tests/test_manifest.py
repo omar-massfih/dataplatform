@@ -7,7 +7,7 @@ import pytest
 import yaml
 from dlt.common.exceptions import DltException
 
-from ingestion.manifest import ManifestError, load_manifest
+from manifest import ManifestError, load_manifest
 
 VALID = """
 apiVersion: ingestion.dataplatform/v1

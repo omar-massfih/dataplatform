@@ -13,10 +13,10 @@ from dlt.destinations import sqlalchemy
 from moto import mock_aws
 from pyarrow.parquet import read_table
 
-from ingestion.bucket import BucketError, open_bucket
-from ingestion.main import main
-from ingestion.manifest import ManifestError
-from ingestion.warehouse import WarehouseError
+from bucket import BucketError, open_bucket
+from main import main
+from manifest import ManifestError
+from warehouse import WarehouseError
 
 ROWS = [{"date": "2026-05-17", "localName": "Syttende mai"}]
 LOADED = [("2026-05-17", "Syttende mai")]
@@ -117,7 +117,7 @@ def sqlite_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     def destination(credentials: str) -> object:
         return sqlalchemy("sqlite:///" + path.as_posix())
 
-    monkeypatch.setattr("ingestion.warehouse.postgres", destination)
+    monkeypatch.setattr("warehouse.postgres", destination)
     return path
 
 

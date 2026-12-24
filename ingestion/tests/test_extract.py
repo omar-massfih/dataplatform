@@ -10,9 +10,9 @@ from dlt.common.exceptions import DltException
 from moto import mock_aws
 from pyarrow.parquet import read_table
 
-from ingestion.bucket import BucketError, open_bucket
-from ingestion.extract import extract, extracted_files, read_extracted_file
-from ingestion.manifest import load_manifest
+from bucket import BucketError, open_bucket
+from extract import extract, extracted_files, read_extracted_file
+from manifest import load_manifest
 
 ROWS = [{"date": "2026-05-17", "localName": "Syttende mai"}]
 

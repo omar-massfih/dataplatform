@@ -25,11 +25,11 @@ dev = [
 package = false
 
 [tool.pytest.ini_options]
-pythonpath = [".."]
+pythonpath = [".", "src"]
 testpaths = ["tests"]
 
 [tool.ty.environment]
-extra-paths = ["..", "tests"]
+extra-paths = [".", "src", "tests"]
 
 [tool.ruff]
 line-length = 100
@@ -39,4 +39,14 @@ target-version = "py313"
 select = ["E", "F", "I", "UP", "B"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["ingestion"]
+known-first-party = [
+    "bucket",
+    "extract",
+    "load",
+    "main",
+    "manifest",
+    "raw",
+    "run",
+    "transform",
+    "warehouse",
+]

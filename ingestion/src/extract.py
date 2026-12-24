@@ -1,8 +1,8 @@
 from datetime import datetime
 from typing import NamedTuple
 
-from ingestion.manifest import Source
-from ingestion.raw import raw_files, read_raw_file, write_raw_file
+from manifest import Source
+from raw import raw_files, read_raw_file, write_raw_file
 
 
 class ExtractedFile(NamedTuple):
