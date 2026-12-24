@@ -42,11 +42,9 @@ def _rows(files: list[ExtractedFile], loaded_at: datetime) -> object:
     def rows(item: dict) -> object:
         extracted_file = read_extracted_file(item["key"])
 
-        for row in _stamp(extracted_file.rows, loaded_at):
-            yield dlt.mark.with_table_name(row, extracted_file.table)
+        for row in extracted_file.rows:
+            yield dlt.mark.with_table_name(
+                {**row, LOAD_TIMESTAMP_COLUMN: loaded_at}, extracted_file.table
+            )
 
     return rows()
-
-
-def _stamp(rows: list[dict], loaded_at: datetime) -> list[dict]:
-    return [{**row, LOAD_TIMESTAMP_COLUMN: loaded_at} for row in rows]
