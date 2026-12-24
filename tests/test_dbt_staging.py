@@ -31,6 +31,26 @@ STATION_COLUMNS = [
     "valid_from",
     "valid_to",
 ]
+DIM_STATION_COLUMNS = [
+    "station_id",
+    "name",
+    "address",
+    "capacity",
+    "cross_street",
+    "is_virtual_station",
+    "lat",
+    "lon",
+]
+DIM_STATION_ROW = (
+    "6026",
+    "Test station",
+    "Testveien 1",
+    12,
+    "Testgata",
+    False,
+    59.9,
+    10.7,
+)
 
 
 def postgres_settings() -> dict[str, str]:
@@ -324,6 +344,59 @@ def station_staging_columns(dbname: str) -> list[str]:
     return columns
 
 
+def dim_station_row(dbname: str) -> tuple[object, ...]:
+    with connect(dbname) as conn:
+        with conn.cursor() as cursor:
+            cursor.execute(
+                "select station_id, name, address, capacity, cross_street, "
+                "is_virtual_station, lat, lon from marts.dim_station "
+                "order by station_id"
+            )
+            row = cursor.fetchone()
+    if row is None:
+        raise AssertionError("marts.dim_station")
+    (
+        station_id,
+        name,
+        address,
+        capacity,
+        cross_street,
+        is_virtual_station,
+        lat,
+        lon,
+    ) = row
+    return (
+        str(station_id),
+        str(name),
+        str(address),
+        capacity,
+        str(cross_street),
+        is_virtual_station,
+        lat,
+        lon,
+    )
+
+
+def dim_station_columns(dbname: str) -> list[str]:
+    with connect(dbname) as conn:
+        with conn.cursor() as cursor:
+            cursor.execute("select * from marts.dim_station")
+            columns = []
+            for item in cursor.description:
+                columns.append(item[0])
+    return columns
+
+
+def dim_station_count(dbname: str) -> int:
+    with connect(dbname) as conn:
+        with conn.cursor() as cursor:
+            cursor.execute("select count(*) from marts.dim_station")
+            row = cursor.fetchone()
+    if row is None:
+        raise AssertionError("marts.dim_station")
+    return int(row[0])
+
+
 def dim_date_count(dbname: str) -> int:
     with connect(dbname) as conn:
         with conn.cursor() as cursor:
@@ -440,3 +513,42 @@ def test_staging_drops_closed_station_versions(
     ingest_stations(tmp_path, stations_api)
     run_dbt(tmp_path)
     assert station_staging_rows(postgres_db) == [("6026", "Renamed station")]
+
+
+def test_dim_station_keeps_current_station(
+    tmp_path: Path, holidays_api: str, stations_api: str, s3_bucket: None, postgres_db: str
+) -> None:
+    source = load_manifest(write_manifest(tmp_path, "holidays", holidays_api))
+    extract(source)
+    load(source)
+    transform(source)
+    ingest_stations(tmp_path, stations_api)
+    run_dbt(tmp_path)
+    assert dim_station_count(postgres_db) == 1
+    assert dim_station_row(postgres_db) == DIM_STATION_ROW
+    assert dim_station_columns(postgres_db) == DIM_STATION_COLUMNS
+
+
+def test_dim_station_keeps_renamed_station(
+    tmp_path: Path, holidays_api: str, stations_api: str, s3_bucket: None, postgres_db: str
+) -> None:
+    source = load_manifest(write_manifest(tmp_path, "holidays", holidays_api))
+    extract(source)
+    load(source)
+    transform(source)
+    ingest_stations(tmp_path, stations_api)
+    StationsHandler.name = "Renamed station"
+    ingest_stations(tmp_path, stations_api)
+    run_dbt(tmp_path)
+    renamed = (
+        "6026",
+        "Renamed station",
+        "Testveien 1",
+        12,
+        "Testgata",
+        False,
+        59.9,
+        10.7,
+    )
+    assert dim_station_count(postgres_db) == 1
+    assert dim_station_row(postgres_db) == renamed
