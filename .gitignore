@@ -7,6 +7,10 @@ venv/
 .ruff_cache/
 .pytest_cache/
 .mypy_cache/
+transformation/target/
+transformation/logs/
+transformation/dbt_packages/
+transformation/.user.yml
 .DS_Store
 .idea/
 .vscode/

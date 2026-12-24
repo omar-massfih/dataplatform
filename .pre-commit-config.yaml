@@ -56,6 +56,11 @@ repos:
         entry: uv run python .github/scripts/check_list_comprehension.py
         language: system
         pass_filenames: false
+      - id: check-dbt-architecture
+        name: check-dbt-architecture
+        entry: uv run python .github/scripts/check_dbt_architecture.py
+        language: system
+        pass_filenames: false
       - id: ty
         name: ty
         entry: uv run ty check

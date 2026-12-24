@@ -6,6 +6,7 @@ readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
     "boto3>=1.45.7",
+    "dbt-postgres>=1.11.0",
     "dlt[postgres]>=1.34.0",
     "pyarrow>=27.0.0",
     "pyyaml>=6.0.5",

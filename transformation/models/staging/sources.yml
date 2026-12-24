@@ -1,0 +1,5 @@
+sources:
+  - name: holidays_transform
+    schema: holidays_transform
+    tables:
+      - name: public_holidays

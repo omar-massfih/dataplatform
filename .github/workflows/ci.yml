@@ -8,6 +8,26 @@ on:
 jobs:
   check:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: ingestion
+          POSTGRES_PASSWORD: ingestion
+          POSTGRES_DB: ingestion
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      POSTGRES_HOST: localhost
+      POSTGRES_PORT: "5432"
+      POSTGRES_USER: ingestion
+      POSTGRES_PASSWORD: ingestion
+      POSTGRES_DB: ingestion
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v7
@@ -25,6 +45,7 @@ jobs:
       - run: uv run python .github/scripts/check_unused_methods.py
       - run: uv run python .github/scripts/check_empty_init.py
       - run: uv run python .github/scripts/check_list_comprehension.py
+      - run: uv run python .github/scripts/check_dbt_architecture.py
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run ty check

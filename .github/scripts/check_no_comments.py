@@ -15,6 +15,9 @@ SKIP_DIRS = {
     ".mypy_cache",
     "node_modules",
     ".tox",
+    "target",
+    "logs",
+    "dbt_packages",
 }
 SKIP_SUFFIXES = {
     ".lock",
