@@ -14,7 +14,7 @@ from ingestion.extract import extract
 from ingestion.load import load
 from ingestion.manifest import load_manifest
 from ingestion.transform import VALID_FROM_COLUMN, VALID_TO_COLUMN, transform
-from ingestion.warehouse import WarehouseError
+from ingestion.warehouse import WarehouseError, read_dataset
 
 ROWS = [("2026-05-17", "Syttende mai")]
 
@@ -72,10 +72,36 @@ class HolidaysHandler(BaseHTTPRequestHandler):
         return
 
 
+class NestedHandler(BaseHTTPRequestHandler):
+    def do_GET(self) -> None:
+        body = json.dumps(
+            [
+                {
+                    "date": "2026-05-17",
+                    "localName": "Syttende mai",
+                    "area": {"type": "Polygon", "coordinates": [[[10.7, 59.9]]]},
+                }
+            ]
+        ).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, format: str, *args: object) -> None:
+        return
+
+
 @pytest.fixture
 def holidays_api() -> Iterator[str]:
     HolidaysHandler.local_name = "Syttende mai"
     yield from serve(HolidaysHandler)
+
+
+@pytest.fixture
+def nested_api() -> Iterator[str]:
+    yield from serve(NestedHandler)
 
 
 @pytest.fixture
@@ -204,3 +230,22 @@ def test_transform_without_loaded_tables_writes_nothing(
     transform(source)
     db = sqlite_db.with_name(f"{sqlite_db.stem}__{name}_transform.db")
     assert not db.exists()
+
+
+def test_transform_keeps_nested_columns_on_the_parent_table(
+    tmp_path: Path, nested_api: str, s3_bucket: None, sqlite_db: Path
+) -> None:
+    name = source_name(tmp_path)
+    source = load_manifest(write_manifest(tmp_path, name, nested_api))
+    extract(source)
+    load(source)
+    transform(source)
+    transformed = read_dataset(f"{name}_transform", f"{name}_transform")
+    tables = []
+    for table in transformed:
+        tables.append(table)
+    assert tables == ["public_holidays"]
+    row = transformed["public_holidays"][0]
+    assert "area" in row
+    assert "area__type" not in row
+    assert "area__coordinates" not in row

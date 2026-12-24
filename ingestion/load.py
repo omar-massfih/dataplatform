@@ -38,7 +38,12 @@ def _rows(files: list[ExtractedFile], loaded_at: datetime) -> object:
                 "modified_at": extracted_file.modified_at,
             }
 
-    @dlt.transformer(data_from=extracted_files, name="rows", write_disposition="append")
+    @dlt.transformer(
+        data_from=extracted_files,
+        name="rows",
+        write_disposition="append",
+        max_table_nesting=0,
+    )
     def rows(item: dict) -> object:
         extracted_file = read_extracted_file(item["key"])
 

@@ -67,9 +67,30 @@ class HolidaysHandler(BaseHTTPRequestHandler):
         return
 
 
+class NestedHandler(BaseHTTPRequestHandler):
+    def do_GET(self) -> None:
+        body = (
+            b'[{"date":"2026-05-17","localName":"Syttende mai",'
+            b'"area":{"type":"Polygon","coordinates":[[[10.7,59.9]]]}}]'
+        )
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, format: str, *args: object) -> None:
+        return
+
+
 @pytest.fixture
 def holidays_api() -> Iterator[str]:
     yield from serve(HolidaysHandler)
+
+
+@pytest.fixture
+def nested_api() -> Iterator[str]:
+    yield from serve(NestedHandler)
 
 
 @pytest.fixture
@@ -223,3 +244,21 @@ def test_loaded_tables_missing_credentials_is_a_warehouse_error(
     source = load_manifest(write_manifest(tmp_path, source_name(tmp_path), holidays_api))
     with pytest.raises(WarehouseError, match="DESTINATION__POSTGRES__CREDENTIALS"):
         loaded_tables(source)
+
+
+def test_load_keeps_nested_columns_on_the_parent_table(
+    tmp_path: Path, nested_api: str, s3_bucket: None, sqlite_db: Path
+) -> None:
+    name = source_name(tmp_path)
+    source = load_manifest(write_manifest(tmp_path, name, nested_api))
+    extract(source)
+    load(source)
+    loaded = loaded_tables(source)
+    tables = []
+    for table in loaded:
+        tables.append(table)
+    assert tables == ["public_holidays"]
+    row = loaded["public_holidays"][0]
+    assert "area" in row
+    assert "area__type" not in row
+    assert "area__coordinates" not in row

@@ -44,6 +44,7 @@ def _resource(name: str, rows: list[dict], primary_key: list[str]) -> object:
     @dlt.resource(
         name=f"{name}_loaded",
         incremental=dlt.sources.incremental(LOAD_TIMESTAMP_COLUMN, range_start="open"),
+        max_table_nesting=0,
     )
     def loaded() -> object:
         yield from rows
@@ -57,6 +58,7 @@ def _resource(name: str, rows: list[dict], primary_key: list[str]) -> object:
             "strategy": "scd2",
             "validity_column_names": [VALID_FROM_COLUMN, VALID_TO_COLUMN],
         },
+        max_table_nesting=0,
     )
     def transformed(row: dict) -> object:
         yield {key: value for key, value in row.items() if key != LOAD_TIMESTAMP_COLUMN}
