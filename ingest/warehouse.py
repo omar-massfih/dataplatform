@@ -11,7 +11,7 @@ class WarehouseError(Exception):
     pass
 
 
-def write(pipeline_name: str, dataset_name: str, data: object) -> None:
+def write_dataset(pipeline_name: str, dataset_name: str, data: object) -> None:
     pipeline = _pipeline(pipeline_name, dataset_name)
 
     try:
@@ -21,7 +21,7 @@ def write(pipeline_name: str, dataset_name: str, data: object) -> None:
         raise WarehouseError(str(err)) from err
 
 
-def read(pipeline_name: str, dataset_name: str) -> dict[str, list[dict]]:
+def read_dataset(pipeline_name: str, dataset_name: str) -> dict[str, list[dict]]:
     pipeline = _pipeline(pipeline_name, dataset_name)
 
     try:
