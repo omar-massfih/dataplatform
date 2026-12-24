@@ -14,6 +14,7 @@ STAGING_SOURCE_MESSAGE = "staging must read one transform source"
 STAGING_REF_MESSAGE = "staging ref is forbidden"
 STAGING_JOIN_MESSAGE = "staging join is forbidden"
 STAGING_CURRENT_MESSAGE = "staging must keep current rows"
+STAR_MESSAGE = "select star is forbidden"
 MARTS_SOURCE_MESSAGE = "marts source is forbidden"
 MARTS_REF_MESSAGE = "marts must read staging or marts"
 FACT_DATE_MESSAGE = "fact must join dim_date"
@@ -29,6 +30,8 @@ SOURCE_CALL = re.compile(
 REF_CALL = re.compile(r"""ref\(\s*['"]([^'"]+)['"]\s*\)""", re.IGNORECASE)
 JOIN = re.compile(r"\bjoin\b", re.IGNORECASE)
 CURRENT_ROWS = re.compile(r"valid_to\s+is\s+null", re.IGNORECASE)
+COUNT_STAR = re.compile(r"\bcount\s*\(\s*\*\s*\)", re.IGNORECASE)
+STAR = re.compile(r"\*")
 STAGING_NAME = re.compile(r"^stg_[a-z0-9]+__[a-z0-9_]+$")
 DIM_NAME = re.compile(r"^dim_[a-z0-9_]+$")
 FACT_NAME = re.compile(r"^fct_[a-z0-9_]+$")
@@ -68,6 +71,24 @@ def has_tier_name(value: str) -> bool:
     return TIER_NAME.search(value) is not None
 
 
+def without_count_star(text: str) -> str:
+    return COUNT_STAR.sub("", text)
+
+
+def star_line(text: str) -> int:
+    for line_no, line in enumerate(text.splitlines(), start=1):
+        if STAR.search(without_count_star(line)):
+            return line_no
+    return 1
+
+
+def check_star(path: Path, root: Path, text: str) -> list[check_no_comments.Finding]:
+    relative = check_no_comments.rel(path, root)
+    if STAR.search(without_count_star(text)) is None:
+        return []
+    return [finding(relative, star_line(text), STAR_MESSAGE)]
+
+
 def check_staging_sql(path: Path, root: Path, text: str) -> list[check_no_comments.Finding]:
     relative = check_no_comments.rel(path, root)
     findings: list[check_no_comments.Finding] = []
@@ -85,6 +106,7 @@ def check_staging_sql(path: Path, root: Path, text: str) -> list[check_no_commen
         findings.append(finding(relative, line_of(text, JOIN), STAGING_JOIN_MESSAGE))
     if CURRENT_ROWS.search(text) is None:
         findings.append(finding(relative, 1, STAGING_CURRENT_MESSAGE))
+    findings.extend(check_star(path, root, text))
     return findings
 
 
@@ -117,6 +139,7 @@ def check_marts_sql(path: Path, root: Path, text: str) -> list[check_no_comments
             break
     if is_fact and "dim_date" not in refs:
         findings.append(finding(relative, 1, FACT_DATE_MESSAGE))
+    findings.extend(check_star(path, root, text))
     return findings
 
 
