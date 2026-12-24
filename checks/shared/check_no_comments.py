@@ -1,0 +1,558 @@
+from __future__ import annotations
+
+import ast
+import sys
+import tokenize
+from pathlib import Path
+
+SKIP_DIRS = {
+    ".git",
+    ".venv",
+    "venv",
+    "__pycache__",
+    ".ruff_cache",
+    ".pytest_cache",
+    ".mypy_cache",
+    "node_modules",
+    ".tox",
+    "target",
+    "logs",
+    "dbt_packages",
+}
+SKIP_SUFFIXES = {
+    ".lock",
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".gif",
+    ".webp",
+    ".ico",
+    ".woff",
+    ".woff2",
+    ".ttf",
+    ".otf",
+    ".zip",
+    ".gz",
+    ".tgz",
+    ".parquet",
+    ".duckdb",
+    ".pyc",
+    ".pyo",
+    ".so",
+    ".dll",
+    ".exe",
+    ".bin",
+}
+SKIP_NAMES = {
+    ".git",
+    "uv.lock",
+    "package-lock.json",
+}
+PYTHON_SUFFIXES = {".py", ".pyi"}
+YAML_SUFFIXES = {".yml", ".yaml"}
+TOML_SUFFIXES = {".toml"}
+SQL_SUFFIXES = {".sql"}
+SHELL_SUFFIXES = {".sh", ".bash", ".zsh", ".ps1"}
+HASH_SUFFIXES = {".cfg", ".ini", ".env", ".example"}
+JSON_SUFFIXES = {".json"}
+HASH_NAMES = {
+    ".gitignore",
+    ".dockerignore",
+    ".python-version",
+    ".env",
+}
+DOCKER_NAMES = {"Dockerfile", "Containerfile"}
+MAKE_NAMES = {"Makefile", "makefile", "GNUmakefile"}
+MARKDOWN_SUFFIXES = {".md", ".markdown"}
+ALLOWED_MARKDOWN = {
+    "AGENTS.md",
+    "README.md",
+}
+
+
+class Finding:
+    def __init__(self, path: str, line: int, message: str) -> None:
+        self.path = path
+        self.line = line
+        self.message = message
+
+    def render(self) -> str:
+        return f"{self.path}:{self.line}: {self.message}"
+
+
+def repo_root() -> Path:
+    return Path(__file__).resolve().parents[2]
+
+
+def rel(path: Path, root: Path) -> str:
+    return path.resolve().relative_to(root.resolve()).as_posix()
+
+
+def is_skipped_dir(name: str) -> bool:
+    return name in SKIP_DIRS
+
+
+def should_skip_file(path: Path) -> bool:
+    if path.name in SKIP_NAMES:
+        return True
+    suffix = path.suffix.lower()
+    if suffix in SKIP_SUFFIXES:
+        return True
+    return False
+
+
+def iter_files(root: Path) -> list[Path]:
+    files: list[Path] = []
+    for path in sorted(root.rglob("*")):
+        if not path.is_file():
+            continue
+        if any(is_skipped_dir(part) for part in path.relative_to(root).parts[:-1]):
+            continue
+        if should_skip_file(path):
+            continue
+        files.append(path)
+    return files
+
+
+def read_text(path: Path) -> str:
+    return path.read_text(encoding="utf-8")
+
+
+def check_python(path: Path, root: Path) -> list[Finding]:
+    findings: list[Finding] = []
+    relative = rel(path, root)
+    try:
+        with tokenize.open(path) as handle:
+            tokens = list(tokenize.generate_tokens(handle.readline))
+    except (tokenize.TokenError, SyntaxError, UnicodeDecodeError) as err:
+        return [Finding(relative, 1, f"could not tokenize Python: {err}")]
+    for token in tokens:
+        if token.type != tokenize.COMMENT:
+            continue
+        line_no = token.start[0]
+        text = token.string
+        if line_no == 1 and text.startswith("#!"):
+            continue
+        findings.append(Finding(relative, line_no, "comment is forbidden"))
+    try:
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    except (SyntaxError, UnicodeDecodeError) as err:
+        findings.append(Finding(relative, 1, f"could not parse Python: {err}"))
+        return findings
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        if not node.body:
+            continue
+        first = node.body[0]
+        if not isinstance(first, ast.Expr):
+            continue
+        value = first.value
+        if isinstance(value, ast.Constant) and isinstance(value.value, str):
+            findings.append(Finding(relative, first.lineno, "docstring is forbidden"))
+    return findings
+
+
+def scan_quoted(
+    line: str,
+    index: int,
+    quote: str,
+    escape: bool,
+    doubled: bool,
+) -> int:
+    index += 1
+    length = len(line)
+    while index < length:
+        char = line[index]
+        if escape and char == "\\" and quote == '"':
+            index += 2
+            continue
+        if char == quote:
+            if doubled and index + 1 < length and line[index + 1] == quote:
+                index += 2
+                continue
+            return index + 1
+        index += 1
+    return length
+
+
+def hash_comment_index(line: str, require_word_boundary: bool) -> int | None:
+    index = 0
+    length = len(line)
+    while index < length:
+        char = line[index]
+        if char in {"'", '"'}:
+            index = scan_quoted(line, index, char, True, char == "'")
+            continue
+        if char == "#":
+            if not require_word_boundary:
+                return index
+            if index == 0 or line[index - 1].isspace():
+                return index
+        index += 1
+    return None
+
+
+def check_hash_lines(
+    path: Path,
+    root: Path,
+    text: str,
+    require_word_boundary: bool,
+    allow_shebang: bool,
+) -> list[Finding]:
+    findings: list[Finding] = []
+    relative = rel(path, root)
+    for line_no, line in enumerate(text.splitlines(), start=1):
+        index = hash_comment_index(line, require_word_boundary)
+        if index is None:
+            continue
+        if allow_shebang and line_no == 1 and line[index:].startswith("#!"):
+            continue
+        findings.append(Finding(relative, line_no, "comment is forbidden"))
+    return findings
+
+
+def yaml_block_header(line: str) -> bool:
+    stripped = line.rstrip()
+    if not stripped:
+        return False
+    index = hash_comment_index(stripped, True)
+    if index is not None:
+        stripped = stripped[:index].rstrip()
+    if not stripped:
+        return False
+    token = stripped.split()[-1]
+    if token[0] not in {"|", ">"}:
+        return False
+    return all(char in "+-0123456789" for char in token[1:])
+
+
+def line_indent(line: str) -> int:
+    return len(line) - len(line.lstrip(" "))
+
+
+def check_yaml(path: Path, root: Path, text: str) -> list[Finding]:
+    findings: list[Finding] = []
+    relative = rel(path, root)
+    lines = text.splitlines()
+    block_indent: int | None = None
+    pending_block = False
+    parent_indent = 0
+    for line_no, line in enumerate(lines, start=1):
+        if pending_block:
+            if line.strip() == "":
+                continue
+            indent = line_indent(line)
+            if indent > parent_indent:
+                block_indent = indent
+                pending_block = False
+            else:
+                pending_block = False
+        if block_indent is not None:
+            if line.strip() == "":
+                continue
+            if line_indent(line) >= block_indent:
+                continue
+            block_indent = None
+        index = hash_comment_index(line, True)
+        if index is not None:
+            findings.append(Finding(relative, line_no, "comment is forbidden"))
+            content = line[:index]
+        else:
+            content = line
+        if yaml_block_header(content):
+            pending_block = True
+            parent_indent = line_indent(content)
+    return findings
+
+
+def check_toml(path: Path, root: Path, text: str) -> list[Finding]:
+    findings: list[Finding] = []
+    relative = rel(path, root)
+    lines = text.splitlines()
+    line_no = 1
+    index = 0
+    in_basic = False
+    in_literal = False
+    in_multi_basic = False
+    in_multi_literal = False
+    while line_no <= len(lines):
+        line = lines[line_no - 1]
+        while index < len(line):
+            if in_multi_basic:
+                if line.startswith('"""', index):
+                    in_multi_basic = False
+                    index += 3
+                    continue
+                if line[index] == "\\":
+                    index += 2
+                    continue
+                index += 1
+                continue
+            if in_multi_literal:
+                if line.startswith("'''", index):
+                    in_multi_literal = False
+                    index += 3
+                    continue
+                index += 1
+                continue
+            if in_basic:
+                if line[index] == "\\":
+                    index += 2
+                    continue
+                if line[index] == '"':
+                    in_basic = False
+                index += 1
+                continue
+            if in_literal:
+                if line[index] == "'":
+                    in_literal = False
+                index += 1
+                continue
+            if line.startswith('"""', index):
+                in_multi_basic = True
+                index += 3
+                continue
+            if line.startswith("'''", index):
+                in_multi_literal = True
+                index += 3
+                continue
+            if line[index] == '"':
+                in_basic = True
+                index += 1
+                continue
+            if line[index] == "'":
+                in_literal = True
+                index += 1
+                continue
+            if line[index] == "#":
+                findings.append(Finding(relative, line_no, "comment is forbidden"))
+                break
+            index += 1
+        line_no += 1
+        index = 0
+        if not in_multi_basic and not in_multi_literal:
+            in_basic = False
+            in_literal = False
+    return findings
+
+
+def check_sql(path: Path, root: Path, text: str) -> list[Finding]:
+    findings: list[Finding] = []
+    relative = rel(path, root)
+    line_no = 1
+    index = 0
+    in_single = False
+    in_double = False
+    in_block = False
+    in_jinja = False
+    length = len(text)
+    while index < length:
+        char = text[index]
+        nxt = text[index + 1] if index + 1 < length else ""
+        if char == "\n":
+            line_no += 1
+            index += 1
+            continue
+        if in_block:
+            if char == "*" and nxt == "/":
+                in_block = False
+                index += 2
+                continue
+            index += 1
+            continue
+        if in_jinja:
+            if char == "#" and nxt == "}":
+                in_jinja = False
+                index += 2
+                continue
+            index += 1
+            continue
+        if in_single:
+            if char == "'" and nxt == "'":
+                index += 2
+                continue
+            if char == "'":
+                in_single = False
+            index += 1
+            continue
+        if in_double:
+            if char == '"' and nxt == '"':
+                index += 2
+                continue
+            if char == '"':
+                in_double = False
+            index += 1
+            continue
+        if char == "'":
+            in_single = True
+            index += 1
+            continue
+        if char == '"':
+            in_double = True
+            index += 1
+            continue
+        if char == "-" and nxt == "-":
+            findings.append(Finding(relative, line_no, "comment is forbidden"))
+            while index < length and text[index] != "\n":
+                index += 1
+            continue
+        if char == "/" and nxt == "*":
+            findings.append(Finding(relative, line_no, "comment is forbidden"))
+            in_block = True
+            index += 2
+            continue
+        if char == "{" and nxt == "#":
+            findings.append(Finding(relative, line_no, "comment is forbidden"))
+            in_jinja = True
+            index += 2
+            continue
+        index += 1
+    return findings
+
+
+def check_json(path: Path, root: Path, text: str) -> list[Finding]:
+    findings: list[Finding] = []
+    relative = rel(path, root)
+    line_no = 1
+    index = 0
+    in_string = False
+    length = len(text)
+    while index < length:
+        char = text[index]
+        nxt = text[index + 1] if index + 1 < length else ""
+        if char == "\n":
+            line_no += 1
+            index += 1
+            continue
+        if in_string:
+            if char == "\\":
+                index += 2
+                continue
+            if char == '"':
+                in_string = False
+            index += 1
+            continue
+        if char == '"':
+            in_string = True
+            index += 1
+            continue
+        if char == "/" and nxt == "/":
+            findings.append(Finding(relative, line_no, "comment is forbidden"))
+            while index < length and text[index] != "\n":
+                index += 1
+            continue
+        if char == "/" and nxt == "*":
+            findings.append(Finding(relative, line_no, "comment is forbidden"))
+            index += 2
+            while index < length:
+                if text[index] == "\n":
+                    line_no += 1
+                if text[index] == "*" and index + 1 < length and text[index + 1] == "/":
+                    index += 2
+                    break
+                index += 1
+            continue
+        index += 1
+    return findings
+
+
+def check_docker(path: Path, root: Path, text: str) -> list[Finding]:
+    findings: list[Finding] = []
+    relative = rel(path, root)
+    for line_no, line in enumerate(text.splitlines(), start=1):
+        if line.lstrip().startswith("#"):
+            findings.append(Finding(relative, line_no, "comment is forbidden"))
+    return findings
+
+
+def check_gitignore(path: Path, root: Path, text: str) -> list[Finding]:
+    findings: list[Finding] = []
+    relative = rel(path, root)
+    for line_no, line in enumerate(text.splitlines(), start=1):
+        stripped = line.lstrip()
+        if stripped.startswith("#"):
+            findings.append(Finding(relative, line_no, "comment is forbidden"))
+    return findings
+
+
+def classify(path: Path) -> str | None:
+    name = path.name
+    suffix = path.suffix.lower()
+    if suffix in PYTHON_SUFFIXES:
+        return "python"
+    if suffix in YAML_SUFFIXES:
+        return "yaml"
+    if suffix in TOML_SUFFIXES:
+        return "toml"
+    if suffix in SQL_SUFFIXES:
+        return "sql"
+    if suffix in SHELL_SUFFIXES:
+        return "shell"
+    if suffix in JSON_SUFFIXES:
+        return "json"
+    if suffix in HASH_SUFFIXES or name.endswith(".env.example"):
+        return "hash"
+    if name in HASH_NAMES or name.startswith(".env"):
+        return "gitignore" if name in {".gitignore", ".dockerignore"} else "hash"
+    if name in DOCKER_NAMES or name.startswith("Dockerfile"):
+        return "docker"
+    if name in MAKE_NAMES:
+        return "hash"
+    return None
+
+
+def is_markdown(path: Path) -> bool:
+    return path.suffix.lower() in MARKDOWN_SUFFIXES
+
+
+def check_file(path: Path, root: Path) -> list[Finding]:
+    relative = rel(path, root)
+    if is_markdown(path):
+        if relative in ALLOWED_MARKDOWN:
+            return []
+        return [Finding(relative, 1, "markdown file is not allowed")]
+    kind = classify(path)
+    if kind is None:
+        return [Finding(relative, 1, "unsupported file type")]
+    if kind == "python":
+        return check_python(path, root)
+    try:
+        text = read_text(path)
+    except UnicodeDecodeError:
+        return [Finding(relative, 1, "unsupported file type")]
+    if kind == "yaml":
+        return check_yaml(path, root, text)
+    if kind == "toml":
+        return check_toml(path, root, text)
+    if kind == "sql":
+        return check_sql(path, root, text)
+    if kind == "json":
+        return check_json(path, root, text)
+    if kind == "docker":
+        return check_docker(path, root, text)
+    if kind == "gitignore":
+        return check_gitignore(path, root, text)
+    if kind == "shell":
+        return check_hash_lines(path, root, text, True, True)
+    return check_hash_lines(path, root, text, True, False)
+
+
+def check_tree(root: Path) -> list[Finding]:
+    findings: list[Finding] = []
+    for path in iter_files(root):
+        findings.extend(check_file(path, root))
+    return findings
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = sys.argv[1:] if argv is None else argv
+    root = Path(args[0]).resolve() if args else repo_root()
+    findings = check_tree(root)
+    for finding in findings:
+        print(finding.render())
+    return 1 if findings else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
