@@ -12,9 +12,9 @@ def s3_bucket(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setenv("AWS_ACCESS_KEY_ID", "testing")
     monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "testing")
     monkeypatch.setenv("AWS_DEFAULT_REGION", "us-east-1")
-    monkeypatch.setenv("DESTINATION__FILESYSTEM__BUCKET_URL", "s3://ingest")
+    monkeypatch.setenv("DESTINATION__FILESYSTEM__BUCKET_URL", "s3://ingestion")
     with mock_aws():
-        boto3.client("s3", region_name="us-east-1").create_bucket(Bucket="ingest")
+        boto3.client("s3", region_name="us-east-1").create_bucket(Bucket="ingestion")
         yield
 
 
@@ -60,7 +60,7 @@ def test_glob_missing_pattern_is_empty(s3_bucket: None) -> None:
 
 
 def test_open_exposes_bucket_url(s3_bucket: None) -> None:
-    assert open_bucket().url == "s3://ingest"
+    assert open_bucket().url == "s3://ingestion"
 
 
 def test_missing_bucket_url_is_a_bucket_error(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -76,6 +76,6 @@ def test_blank_bucket_url_is_a_bucket_error(monkeypatch: pytest.MonkeyPatch) -> 
 
 
 def test_non_s3_bucket_url_is_a_bucket_error(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("DESTINATION__FILESYSTEM__BUCKET_URL", "file:///tmp/ingest")
+    monkeypatch.setenv("DESTINATION__FILESYSTEM__BUCKET_URL", "file:///tmp/ingestion")
     with pytest.raises(BucketError, match="s3://"):
         open_bucket()
