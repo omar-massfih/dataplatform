@@ -1,0 +1,36 @@
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import check_no_comments
+
+MESSAGE = "literal schema macro is missing"
+
+
+def repo_root() -> Path:
+    return Path(__file__).resolve().parents[2]
+
+
+def check_tree(root: Path) -> list[check_no_comments.Finding]:
+    transformation = root / "transformation"
+    if not transformation.is_dir():
+        return []
+    path = transformation / "macros" / "generate_schema_name.sql"
+    if path.is_file():
+        return []
+    relative = "transformation/macros/generate_schema_name.sql"
+    return [check_no_comments.Finding(relative, 1, MESSAGE)]
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = sys.argv[1:] if argv is None else argv
+    root = Path(args[0]).resolve() if args else repo_root()
+    findings = check_tree(root)
+    for item in findings:
+        print(item.render())
+    return 1 if findings else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -12,7 +12,8 @@ def test_run_discovers_shared_ingestion_and_transformation_checks() -> None:
             names.append(path.name)
     assert "check_no_comments.py" in names
     assert "check_allowed_imports.py" in names
-    assert "check_dbt_architecture.py" in names
+    assert "check_select_star.py" in names
+    assert "check_staging_join.py" in names
 
 
 def test_clean_repo_passes() -> None:
