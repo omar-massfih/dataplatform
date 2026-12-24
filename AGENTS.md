@@ -16,4 +16,5 @@
 - Design it twice. Keep the simpler design.
 - Write for the reader. Choose precise names.
 - Name modules and functions after the work they do.
+- Split functions only to improve abstraction, not merely to reduce length.
 - Be consistent with names, style, and patterns.
