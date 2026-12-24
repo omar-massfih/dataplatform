@@ -1,6 +1,6 @@
 import pytest
 
-from ingestion.warehouse import WarehouseError, read_dataset, write_dataset
+from warehouse import WarehouseError, read_dataset, write_dataset
 
 
 def test_write_dataset_without_credentials_is_a_warehouse_error(

@@ -4,7 +4,7 @@ import boto3
 import pytest
 from moto import mock_aws
 
-from ingestion.bucket import BucketError, Listed, open_bucket
+from bucket import BucketError, Listed, open_bucket
 
 
 @pytest.fixture

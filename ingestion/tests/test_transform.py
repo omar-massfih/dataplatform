@@ -10,11 +10,11 @@ import pytest
 from dlt.destinations import sqlalchemy
 from moto import mock_aws
 
-from ingestion.extract import extract
-from ingestion.load import load
-from ingestion.manifest import load_manifest
-from ingestion.transform import VALID_FROM_COLUMN, VALID_TO_COLUMN, transform
-from ingestion.warehouse import WarehouseError, read_dataset
+from extract import extract
+from load import load
+from manifest import load_manifest
+from transform import VALID_FROM_COLUMN, VALID_TO_COLUMN, transform
+from warehouse import WarehouseError, read_dataset
 
 ROWS = [("2026-05-17", "Syttende mai")]
 
@@ -126,7 +126,7 @@ def sqlite_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     def destination(credentials: str) -> object:
         return sqlalchemy("sqlite:///" + path.as_posix())
 
-    monkeypatch.setattr("ingestion.warehouse.postgres", destination)
+    monkeypatch.setattr("warehouse.postgres", destination)
     return path
 
 

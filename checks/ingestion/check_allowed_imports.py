@@ -9,19 +9,15 @@ import check_no_comments
 MESSAGE = "ingestion import is forbidden"
 
 ALLOWED = {
-    "ingestion.main": frozenset({"ingestion.run"}),
-    "ingestion.run": frozenset(
-        {"ingestion.extract", "ingestion.load", "ingestion.transform", "ingestion.manifest"}
-    ),
-    "ingestion.transform": frozenset(
-        {"ingestion.load", "ingestion.manifest", "ingestion.warehouse"}
-    ),
-    "ingestion.load": frozenset({"ingestion.extract", "ingestion.manifest", "ingestion.warehouse"}),
-    "ingestion.extract": frozenset({"ingestion.bucket", "ingestion.manifest", "ingestion.raw"}),
-    "ingestion.raw": frozenset({"ingestion.bucket"}),
-    "ingestion.manifest": frozenset(),
-    "ingestion.warehouse": frozenset(),
-    "ingestion.bucket": frozenset(),
+    "main": frozenset({"run"}),
+    "run": frozenset({"extract", "load", "transform", "manifest"}),
+    "transform": frozenset({"load", "manifest", "warehouse"}),
+    "load": frozenset({"extract", "manifest", "warehouse"}),
+    "extract": frozenset({"bucket", "manifest", "raw"}),
+    "raw": frozenset({"bucket"}),
+    "manifest": frozenset(),
+    "warehouse": frozenset(),
+    "bucket": frozenset(),
 }
 
 
@@ -31,15 +27,17 @@ def repo_root() -> Path:
 
 def module_name(path: Path, root: Path) -> str | None:
     try:
-        relative = path.resolve().relative_to(root.resolve())
+        relative = path.resolve().relative_to((root / "ingestion").resolve())
     except ValueError:
-        return None
-    if not relative.parts or relative.parts[0] != "ingestion":
         return None
     if path.suffix.lower() not in check_no_comments.PYTHON_SUFFIXES:
         return None
     parts = list(relative.with_suffix("").parts)
-    if parts[-1] == "__init__":
+    if not parts or parts[0] == "tests":
+        return None
+    if parts[0] == "src":
+        parts = parts[1:]
+    if parts and parts[-1] == "__init__":
         parts = parts[:-1]
     if not parts:
         return None
@@ -55,7 +53,7 @@ def is_self(importer: str, imported: str) -> bool:
 
 
 def is_ingestion(module: str) -> bool:
-    return module == "ingestion" or module.startswith("ingestion.")
+    return module.split(".", 1)[0] in ALLOWED
 
 
 def resolve_from(current: str, module: str | None, level: int) -> str | None:
@@ -81,14 +79,6 @@ def imported_modules(current: str, node: ast.Import | ast.ImportFrom) -> list[st
     resolved = resolve_from(current, node.module, node.level)
     if resolved is None:
         return []
-    if resolved == "ingestion":
-        names = []
-        for alias in node.names:
-            if alias.name == "*":
-                names.append("ingestion")
-            else:
-                names.append(f"ingestion.{alias.name}")
-        return names
     return [resolved]
 
 
