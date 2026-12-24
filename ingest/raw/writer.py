@@ -21,5 +21,4 @@ def write_raw_file(source: str, table: str, rows: list[dict]) -> str:
 def _parquet(rows: list[dict]) -> bytes:
     buffer = BytesIO()
     write_table(Table.from_pylist(rows), buffer)
-
     return buffer.getvalue()

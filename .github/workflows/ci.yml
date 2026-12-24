@@ -16,6 +16,7 @@ jobs:
       - run: uv sync --frozen
       - run: uv run python .github/scripts/check_no_comments.py
       - run: uv run python .github/scripts/check_broad_except.py
+      - run: uv run python .github/scripts/check_recover_except.py
       - run: uv run python .github/scripts/check_test_config.py
       - run: uv run python .github/scripts/check_private_imports.py
       - run: uv run python .github/scripts/check_allowed_imports.py

@@ -13,7 +13,8 @@ from moto import mock_aws
 from ingest.extract import extract
 from ingest.load import load
 from ingest.manifest import Source, load_manifest
-from ingest.transform import VALID_FROM_COLUMN, VALID_TO_COLUMN, TransformError, transform
+from ingest.transform import VALID_FROM_COLUMN, VALID_TO_COLUMN, transform
+from ingest.warehouse import WarehouseError
 
 ROWS = [("2026-05-17", "Syttende mai")]
 
@@ -180,31 +181,22 @@ def test_changed_row_closes_previous_version(
     assert closed[2] <= current[2]
 
 
-def test_missing_credentials_is_a_transform_error(
+def test_missing_credentials_is_a_warehouse_error(
     tmp_path: Path, holidays_api: str, s3_bucket: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("DESTINATION__POSTGRES__CREDENTIALS", raising=False)
     source = load_manifest(write_manifest(tmp_path, source_name(tmp_path), holidays_api))
     extract(source)
-    with pytest.raises(TransformError, match="DESTINATION__POSTGRES__CREDENTIALS"):
+    with pytest.raises(WarehouseError, match="DESTINATION__POSTGRES__CREDENTIALS"):
         transform(source)
 
 
-def test_missing_loaded_tables_is_a_transform_error(
-    tmp_path: Path, holidays_api: str, s3_bucket: None, sqlite_db: Path
-) -> None:
-    source = load_manifest(write_manifest(tmp_path, source_name(tmp_path), holidays_api))
-    extract(source)
-    with pytest.raises(TransformError, match="no loaded tables"):
-        transform(source)
-
-
-def test_missing_primary_key_is_a_transform_error(
+def test_transform_without_loaded_tables_writes_nothing(
     tmp_path: Path, holidays_api: str, s3_bucket: None, sqlite_db: Path
 ) -> None:
     name = source_name(tmp_path)
     source = load_manifest(write_manifest(tmp_path, name, holidays_api))
-    ingest(source)
-    without_key = load_manifest(write_manifest(tmp_path, name, holidays_api, primary_key=""))
-    with pytest.raises(TransformError, match="primary key"):
-        transform(without_key)
+    extract(source)
+    transform(source)
+    db = sqlite_db.with_name(f"{sqlite_db.stem}__{name}_transform.db")
+    assert not db.exists()

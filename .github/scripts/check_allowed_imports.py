@@ -9,7 +9,7 @@ import check_no_comments
 MESSAGE = "ingest import is forbidden"
 
 ALLOWED = {
-    "ingest.ingest_runner.main": frozenset({"ingest.run", "ingest.manifest"}),
+    "ingest.ingest_runner.main": frozenset({"ingest.run"}),
     "ingest.run": frozenset(
         {"ingest.extract", "ingest.load", "ingest.transform", "ingest.manifest"}
     ),

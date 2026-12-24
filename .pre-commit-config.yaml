@@ -11,6 +11,11 @@ repos:
         entry: uv run python .github/scripts/check_broad_except.py
         language: system
         pass_filenames: false
+      - id: check-recover-except
+        name: check-recover-except
+        entry: uv run python .github/scripts/check_recover_except.py
+        language: system
+        pass_filenames: false
       - id: check-test-config
         name: check-test-config
         entry: uv run python .github/scripts/check_test_config.py
