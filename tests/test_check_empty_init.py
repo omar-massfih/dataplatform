@@ -17,7 +17,10 @@ def findings_for(tmp_path: Path, name: str, text: str) -> list[check_no_comments
 
 def assert_message(tmp_path: Path, name: str, text: str) -> None:
     findings = findings_for(tmp_path, name, text)
-    assert [finding.message for finding in findings] == [MESSAGE]
+    messages = []
+    for finding in findings:
+        messages.append(finding.message)
+    assert messages == [MESSAGE]
 
 
 def assert_clean(tmp_path: Path, name: str, text: str) -> None:
@@ -63,7 +66,10 @@ def test_venv_empty_init_is_skipped(tmp_path: Path) -> None:
     kept.parent.mkdir()
     kept.write_text("", encoding="utf-8")
     findings = check_empty_init.check_tree(tmp_path)
-    assert [finding.path for finding in findings] == ["pkg/__init__.py"]
+    paths = []
+    for finding in findings:
+        paths.append(finding.path)
+    assert paths == ["pkg/__init__.py"]
 
 
 def test_clean_repo_passes() -> None:

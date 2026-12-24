@@ -51,6 +51,11 @@ repos:
         entry: uv run python .github/scripts/check_empty_init.py
         language: system
         pass_filenames: false
+      - id: check-list-comprehension
+        name: check-list-comprehension
+        entry: uv run python .github/scripts/check_list_comprehension.py
+        language: system
+        pass_filenames: false
       - id: ty
         name: ty
         entry: uv run ty check

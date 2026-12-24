@@ -136,7 +136,10 @@ def loaded_rows(path: Path, dataset: str) -> list[tuple[str, str]]:
         rows = conn.execute(
             "select date, local_name from public_holidays order by date, local_name"
         ).fetchall()
-        return [(str(date), str(name)) for date, name in rows]
+        loaded = []
+        for date, name in rows:
+            loaded.append((str(date), str(name)))
+        return loaded
 
 
 def test_main_extracts_loads_and_transforms_one_manifest(

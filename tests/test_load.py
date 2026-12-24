@@ -107,7 +107,10 @@ def loaded_rows(path: Path, dataset: str) -> list[tuple[str, str]]:
         rows = conn.execute(
             "select date, local_name from public_holidays order by date, local_name"
         ).fetchall()
-        return [(str(date), str(name)) for date, name in rows]
+        loaded = []
+        for date, name in rows:
+            loaded.append((str(date), str(name)))
+        return loaded
 
 
 def loaded_count(path: Path, dataset: str) -> int:
@@ -120,7 +123,10 @@ def loaded_stamps(path: Path, dataset: str) -> list[str]:
     db = path.with_name(f"{path.stem}__{dataset}.db")
     with sqlite3.connect(db) as conn:
         rows = conn.execute(f"select {LOAD_TIMESTAMP_COLUMN} from public_holidays").fetchall()
-        return [str(stamp) for (stamp,) in rows]
+        stamps = []
+        for (stamp,) in rows:
+            stamps.append(str(stamp))
+        return stamps
 
 
 def test_load_appends_extracted_rows(
@@ -194,7 +200,10 @@ def test_loaded_tables_returns_loaded_rows(
     load(source)
     loaded = loaded_tables(source)
     rows = loaded["public_holidays"]
-    assert [(row["date"], row["local_name"]) for row in rows] == ROWS
+    pairs = []
+    for row in rows:
+        pairs.append((row["date"], row["local_name"]))
+    assert pairs == ROWS
     assert all(row[LOAD_TIMESTAMP_COLUMN] for row in rows)
     assert all(not key.startswith("_dlt") for row in rows for key in row)
 

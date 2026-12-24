@@ -123,15 +123,17 @@ def transform_rows(path: Path, dataset: str) -> list[tuple[str, str, str, str | 
             order by {VALID_FROM_COLUMN}, local_name
             """
         ).fetchall()
-        return [
-            (
-                str(date),
-                str(name),
-                str(valid_from),
-                None if valid_to is None else str(valid_to),
+        transformed = []
+        for date, name, valid_from, valid_to in rows:
+            transformed.append(
+                (
+                    str(date),
+                    str(name),
+                    str(valid_from),
+                    None if valid_to is None else str(valid_to),
+                )
             )
-            for date, name, valid_from, valid_to in rows
-        ]
+        return transformed
 
 
 def test_transform_opens_current_rows(
@@ -142,7 +144,10 @@ def test_transform_opens_current_rows(
     ingest(source)
     transform(source)
     rows = transform_rows(sqlite_db, f"{name}_transform")
-    assert [(date, local_name) for date, local_name, _, _ in rows] == ROWS
+    current = []
+    for date, local_name, _, _ in rows:
+        current.append((date, local_name))
+    assert current == ROWS
     assert all(valid_from for _, _, valid_from, _ in rows)
     assert all(valid_to is None for _, _, _, valid_to in rows)
 

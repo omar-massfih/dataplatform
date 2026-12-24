@@ -22,7 +22,10 @@ def findings_for(tmp_path: Path) -> list[check_no_comments.Finding]:
 def test_unused_function_is_forbidden(tmp_path: Path) -> None:
     write_file(tmp_path, "mod.py", "def unused() -> None:\n    return\n")
     findings = findings_for(tmp_path)
-    assert [finding.message for finding in findings] == [FUNCTION_MESSAGE]
+    messages = []
+    for finding in findings:
+        messages.append(finding.message)
+    assert messages == [FUNCTION_MESSAGE]
 
 
 def test_unused_method_is_forbidden(tmp_path: Path) -> None:
@@ -32,7 +35,10 @@ def test_unused_method_is_forbidden(tmp_path: Path) -> None:
         "class Bucket:\n    def unused(self) -> None:\n        return\n",
     )
     findings = findings_for(tmp_path)
-    assert [finding.message for finding in findings] == [METHOD_MESSAGE]
+    messages = []
+    for finding in findings:
+        messages.append(finding.message)
+    assert messages == [METHOD_MESSAGE]
 
 
 def test_used_function_is_clean(tmp_path: Path) -> None:

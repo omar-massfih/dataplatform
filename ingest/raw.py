@@ -22,10 +22,10 @@ class RawFile(NamedTuple):
 
 
 def raw_files(source: str) -> list[RawFile]:
-    return [
-        RawFile(item.key, _table(item.key), item.modified_at, [])
-        for item in open_bucket().listed(f"{source}/*/*/*.parquet")
-    ]
+    files = []
+    for item in open_bucket().listed(f"{source}/*/*/*.parquet"):
+        files.append(RawFile(item.key, _table(item.key), item.modified_at, []))
+    return files
 
 
 def read_raw_file(key: str) -> RawFile:

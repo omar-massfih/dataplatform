@@ -24,6 +24,7 @@ jobs:
       - run: uv run python .github/scripts/check_any.py
       - run: uv run python .github/scripts/check_unused_methods.py
       - run: uv run python .github/scripts/check_empty_init.py
+      - run: uv run python .github/scripts/check_list_comprehension.py
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run ty check
