@@ -1,0 +1,16 @@
+apiVersion: ingestion.dataplatform/v1
+kind: RestApi
+metadata:
+  name: stations
+spec:
+  client:
+    base_url: https://gbfs.urbansharing.com/oslobysykkel.no/
+    paginator: single_page
+  resource_defaults:
+    table_name: stations
+    primary_key: station_id
+  resources:
+    - name: stations
+      endpoint:
+        path: station_information.json
+        data_selector: data.stations
