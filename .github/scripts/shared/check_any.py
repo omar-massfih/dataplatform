@@ -6,25 +6,36 @@ from pathlib import Path
 
 import check_no_comments
 
-MESSAGE = "catch an exception only where the program can recover"
+MESSAGE = "Any is forbidden"
 
 
 def repo_root() -> Path:
-    return Path(__file__).resolve().parents[2]
+    return Path(__file__).resolve().parents[3]
 
 
-def only_reraises(node: ast.ExceptHandler) -> bool:
-    return bool(node.body) and all(isinstance(stmt, ast.Raise) for stmt in node.body)
-
-
-class RecoverExceptVisitor(ast.NodeVisitor):
+class AnyVisitor(ast.NodeVisitor):
     def __init__(self, path: str) -> None:
         self.path = path
         self.findings: list[check_no_comments.Finding] = []
 
-    def visit_ExceptHandler(self, node: ast.ExceptHandler) -> None:
-        if only_reraises(node):
-            self.findings.append(check_no_comments.Finding(self.path, node.lineno, MESSAGE))
+    def add(self, node: ast.stmt | ast.expr) -> None:
+        self.findings.append(check_no_comments.Finding(self.path, node.lineno, MESSAGE))
+
+    def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
+        for alias in node.names:
+            if alias.name == "Any":
+                self.add(node)
+                break
+        self.generic_visit(node)
+
+    def visit_Name(self, node: ast.Name) -> None:
+        if node.id == "Any":
+            self.add(node)
+        self.generic_visit(node)
+
+    def visit_Attribute(self, node: ast.Attribute) -> None:
+        if node.attr == "Any":
+            self.add(node)
         self.generic_visit(node)
 
 
@@ -34,7 +45,7 @@ def check_python(path: Path, root: Path) -> list[check_no_comments.Finding]:
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     except (SyntaxError, UnicodeDecodeError) as err:
         return [check_no_comments.Finding(relative, 1, f"could not parse Python: {err}")]
-    visitor = RecoverExceptVisitor(relative)
+    visitor = AnyVisitor(relative)
     visitor.visit(tree)
     return visitor.findings
 

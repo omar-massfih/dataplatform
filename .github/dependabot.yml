@@ -1,7 +1,15 @@
 version: 2
 updates:
   - package-ecosystem: uv
-    directory: /
+    directory: /ingestion
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+      include:
+        - "*"
+  - package-ecosystem: uv
+    directory: /transformation
     schedule:
       interval: weekly
     cooldown:

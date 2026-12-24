@@ -1,11 +1,15 @@
+from __future__ import annotations
+
 import os
 from datetime import datetime
 from fnmatch import fnmatch
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 
 import boto3
 from botocore.config import Config
-from mypy_boto3_s3.client import S3Client
+
+if TYPE_CHECKING:
+    from mypy_boto3_s3.client import S3Client
 
 _BUCKET_URL = "DESTINATION__FILESYSTEM__BUCKET_URL"
 

@@ -1,74 +1,23 @@
 repos:
   - repo: local
     hooks:
-      - id: check-no-comments
-        name: check-no-comments
-        entry: uv run python .github/scripts/check_no_comments.py
-        language: system
-        pass_filenames: false
-      - id: check-broad-except
-        name: check-broad-except
-        entry: uv run python .github/scripts/check_broad_except.py
-        language: system
-        pass_filenames: false
-      - id: check-recover-except
-        name: check-recover-except
-        entry: uv run python .github/scripts/check_recover_except.py
-        language: system
-        pass_filenames: false
-      - id: check-test-config
-        name: check-test-config
-        entry: uv run python .github/scripts/check_test_config.py
-        language: system
-        pass_filenames: false
-      - id: check-private-imports
-        name: check-private-imports
-        entry: uv run python .github/scripts/check_private_imports.py
-        language: system
-        pass_filenames: false
-      - id: check-allowed-imports
-        name: check-allowed-imports
-        entry: uv run python .github/scripts/check_allowed_imports.py
-        language: system
-        pass_filenames: false
-      - id: check-import-aliases
-        name: check-import-aliases
-        entry: uv run python .github/scripts/check_import_aliases.py
-        language: system
-        pass_filenames: false
-      - id: check-any
-        name: check-any
-        entry: uv run python .github/scripts/check_any.py
-        language: system
-        pass_filenames: false
-      - id: check-unused-methods
-        name: check-unused-methods
-        entry: uv run python .github/scripts/check_unused_methods.py
-        language: system
-        pass_filenames: false
-      - id: check-empty-init
-        name: check-empty-init
-        entry: uv run python .github/scripts/check_empty_init.py
-        language: system
-        pass_filenames: false
-      - id: check-list-comprehension
-        name: check-list-comprehension
-        entry: uv run python .github/scripts/check_list_comprehension.py
-        language: system
-        pass_filenames: false
-      - id: check-dbt-architecture
-        name: check-dbt-architecture
-        entry: uv run python .github/scripts/check_dbt_architecture.py
+      - id: checks
+        name: checks
+        entry: uv run --directory ingestion python ../.github/scripts/run.py ..
         language: system
         pass_filenames: false
       - id: ty
         name: ty
-        entry: uv run ty check
+        entry: uv run --directory ingestion ty check . tests ../tests ../transformation/tests ../.github/scripts ../.github/scripts/shared ../.github/scripts/ingestion ../.github/scripts/transformation
         language: system
         pass_filenames: false
-  - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.17.7
-    hooks:
       - id: ruff-check
-        args: [--fix]
+        name: ruff-check
+        entry: uv run --directory ingestion ruff check ..
+        language: system
+        pass_filenames: false
       - id: ruff-format
+        name: ruff-format
+        entry: uv run --directory ingestion ruff format --check ..
+        language: system
+        pass_filenames: false

@@ -33,20 +33,11 @@ jobs:
       - uses: astral-sh/setup-uv@v7
         with:
           python-version: "3.13"
-      - run: uv sync --frozen
-      - run: uv run python .github/scripts/check_no_comments.py
-      - run: uv run python .github/scripts/check_broad_except.py
-      - run: uv run python .github/scripts/check_recover_except.py
-      - run: uv run python .github/scripts/check_test_config.py
-      - run: uv run python .github/scripts/check_private_imports.py
-      - run: uv run python .github/scripts/check_allowed_imports.py
-      - run: uv run python .github/scripts/check_import_aliases.py
-      - run: uv run python .github/scripts/check_any.py
-      - run: uv run python .github/scripts/check_unused_methods.py
-      - run: uv run python .github/scripts/check_empty_init.py
-      - run: uv run python .github/scripts/check_list_comprehension.py
-      - run: uv run python .github/scripts/check_dbt_architecture.py
-      - run: uv run ruff check .
-      - run: uv run ruff format --check .
-      - run: uv run ty check
-      - run: uv run pytest
+      - run: uv sync --frozen --directory ingestion
+      - run: uv sync --frozen --directory transformation
+      - run: uv run --directory ingestion python ../.github/scripts/run.py ..
+      - run: uv run --directory ingestion ruff check ..
+      - run: uv run --directory ingestion ruff format --check ..
+      - run: uv run --directory ingestion ty check . tests ../tests ../transformation/tests ../.github/scripts ../.github/scripts/shared ../.github/scripts/ingestion ../.github/scripts/transformation
+      - run: uv run --directory ingestion pytest
+      - run: uv run --directory transformation pytest

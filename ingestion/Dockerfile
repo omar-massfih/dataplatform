@@ -11,7 +11,7 @@ ENV UV_PYTHON_DOWNLOADS=0
 COPY pyproject.toml uv.lock .python-version ./
 RUN uv sync --frozen --no-dev --no-install-project
 
-COPY . .
+COPY . ./ingestion
 RUN uv sync --frozen --no-dev --no-install-project
 
 
@@ -24,9 +24,10 @@ WORKDIR /app
 COPY --from=build --chown=app:app /app /app
 
 ENV PATH="/app/.venv/bin:$PATH"
+ENV PYTHONPATH="/app"
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
 
 USER app
 
-CMD ["python"]
+CMD ["python", "ingestion/main.py"]
