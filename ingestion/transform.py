@@ -1,8 +1,8 @@
 import dlt
 
-from ingest.load import LOAD_TIMESTAMP_COLUMN, loaded_tables
-from ingest.manifest import Source
-from ingest.warehouse import write_dataset
+from ingestion.load import LOAD_TIMESTAMP_COLUMN, loaded_tables
+from ingestion.manifest import Source
+from ingestion.warehouse import write_dataset
 
 VALID_FROM_COLUMN = "valid_from"
 VALID_TO_COLUMN = "valid_to"

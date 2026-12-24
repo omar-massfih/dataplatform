@@ -7,10 +7,10 @@ import pytest
 import yaml
 from dlt.common.exceptions import DltException
 
-from ingest.manifest import ManifestError, load_manifest
+from ingestion.manifest import ManifestError, load_manifest
 
 VALID = """
-apiVersion: ingest.dataplatform/v1
+apiVersion: ingestion.dataplatform/v1
 kind: RestApi
 metadata:
   name: holidays
@@ -73,7 +73,7 @@ def test_non_mapping_is_a_manifest_error(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     "text",
     [
-        VALID.replace("apiVersion: ingest.dataplatform/v1\n", ""),
+        VALID.replace("apiVersion: ingestion.dataplatform/v1\n", ""),
         VALID.replace("kind: RestApi\n", ""),
         VALID.replace("metadata:\n  name: holidays\n", ""),
         VALID.replace("  name: holidays\n", ""),
@@ -136,7 +136,7 @@ def test_dlt_resource_hints_in_spec_are_accepted(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     "text",
     [
-        VALID.replace("apiVersion: ingest.dataplatform/v1", "apiVersion: v1"),
+        VALID.replace("apiVersion: ingestion.dataplatform/v1", "apiVersion: v1"),
         VALID.replace("kind: RestApi", "kind: Filesystem"),
         VALID.replace("name: holidays", "name: ''"),
         VALID.replace("name: holidays", "name: 1"),
@@ -207,7 +207,7 @@ def test_records_yields_table_rows(tmp_path: Path, holidays_api: str) -> None:
 
 def test_records_keeps_shared_table_name(tmp_path: Path, holidays_api: str) -> None:
     text = f"""
-apiVersion: ingest.dataplatform/v1
+apiVersion: ingestion.dataplatform/v1
 kind: RestApi
 metadata:
   name: holidays

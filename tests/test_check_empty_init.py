@@ -40,13 +40,13 @@ def test_empty_init_is_forbidden(tmp_path: Path, text: str) -> None:
 
 
 def test_nested_empty_init_is_forbidden(tmp_path: Path) -> None:
-    assert_message(tmp_path, "ingest/ingest_runner/__init__.py", "")
+    assert_message(tmp_path, "ingestion/ingestion_runner/__init__.py", "")
 
 
 @pytest.mark.parametrize(
     "text",
     [
-        "from ingest.manifest import load_manifest\n",
+        "from ingestion.manifest import load_manifest\n",
         "VALUE = 1\n",
     ],
 )

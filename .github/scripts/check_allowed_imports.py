@@ -6,20 +6,22 @@ from pathlib import Path
 
 import check_no_comments
 
-MESSAGE = "ingest import is forbidden"
+MESSAGE = "ingestion import is forbidden"
 
 ALLOWED = {
-    "ingest.ingest_runner.main": frozenset({"ingest.run"}),
-    "ingest.run": frozenset(
-        {"ingest.extract", "ingest.load", "ingest.transform", "ingest.manifest"}
+    "ingestion.ingestion_runner.main": frozenset({"ingestion.run"}),
+    "ingestion.run": frozenset(
+        {"ingestion.extract", "ingestion.load", "ingestion.transform", "ingestion.manifest"}
     ),
-    "ingest.transform": frozenset({"ingest.load", "ingest.manifest", "ingest.warehouse"}),
-    "ingest.load": frozenset({"ingest.extract", "ingest.manifest", "ingest.warehouse"}),
-    "ingest.extract": frozenset({"ingest.bucket", "ingest.manifest", "ingest.raw"}),
-    "ingest.raw": frozenset({"ingest.bucket"}),
-    "ingest.manifest": frozenset(),
-    "ingest.warehouse": frozenset(),
-    "ingest.bucket": frozenset(),
+    "ingestion.transform": frozenset(
+        {"ingestion.load", "ingestion.manifest", "ingestion.warehouse"}
+    ),
+    "ingestion.load": frozenset({"ingestion.extract", "ingestion.manifest", "ingestion.warehouse"}),
+    "ingestion.extract": frozenset({"ingestion.bucket", "ingestion.manifest", "ingestion.raw"}),
+    "ingestion.raw": frozenset({"ingestion.bucket"}),
+    "ingestion.manifest": frozenset(),
+    "ingestion.warehouse": frozenset(),
+    "ingestion.bucket": frozenset(),
 }
 
 
@@ -32,7 +34,7 @@ def module_name(path: Path, root: Path) -> str | None:
         relative = path.resolve().relative_to(root.resolve())
     except ValueError:
         return None
-    if not relative.parts or relative.parts[0] != "ingest":
+    if not relative.parts or relative.parts[0] != "ingestion":
         return None
     if path.suffix.lower() not in check_no_comments.PYTHON_SUFFIXES:
         return None
@@ -52,8 +54,8 @@ def is_self(importer: str, imported: str) -> bool:
     )
 
 
-def is_ingest(module: str) -> bool:
-    return module == "ingest" or module.startswith("ingest.")
+def is_ingestion(module: str) -> bool:
+    return module == "ingestion" or module.startswith("ingestion.")
 
 
 def resolve_from(current: str, module: str | None, level: int) -> str | None:
@@ -79,13 +81,13 @@ def imported_modules(current: str, node: ast.Import | ast.ImportFrom) -> list[st
     resolved = resolve_from(current, node.module, node.level)
     if resolved is None:
         return []
-    if resolved == "ingest":
+    if resolved == "ingestion":
         names = []
         for alias in node.names:
             if alias.name == "*":
-                names.append("ingest")
+                names.append("ingestion")
             else:
-                names.append(f"ingest.{alias.name}")
+                names.append(f"ingestion.{alias.name}")
         return names
     return [resolved]
 
@@ -115,7 +117,7 @@ class AllowedImportVisitor(ast.NodeVisitor):
 
     def check(self, node: ast.Import | ast.ImportFrom) -> None:
         for imported in imported_modules(self.importer, node):
-            if is_ingest(imported) and not is_allowed(self.importer, imported):
+            if is_ingestion(imported) and not is_allowed(self.importer, imported):
                 self.add(node)
                 return
 
@@ -139,11 +141,11 @@ def check_file(path: Path, root: Path) -> list[check_no_comments.Finding]:
 
 
 def check_tree(root: Path) -> list[check_no_comments.Finding]:
-    ingest = root / "ingest"
-    if not ingest.is_dir():
+    ingestion = root / "ingestion"
+    if not ingestion.is_dir():
         return []
     findings: list[check_no_comments.Finding] = []
-    for path in check_no_comments.iter_files(ingest):
+    for path in check_no_comments.iter_files(ingestion):
         findings.extend(check_file(path, root))
     return findings
 

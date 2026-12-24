@@ -9,11 +9,11 @@ import pytest
 from dlt.destinations import sqlalchemy
 from moto import mock_aws
 
-from ingest.bucket import BucketError
-from ingest.extract import extract
-from ingest.load import LOAD_TIMESTAMP_COLUMN, load, loaded_tables
-from ingest.manifest import load_manifest
-from ingest.warehouse import WarehouseError
+from ingestion.bucket import BucketError
+from ingestion.extract import extract
+from ingestion.load import LOAD_TIMESTAMP_COLUMN, load, loaded_tables
+from ingestion.manifest import load_manifest
+from ingestion.warehouse import WarehouseError
 
 ROWS = [("2026-05-17", "Syttende mai")]
 
@@ -22,7 +22,7 @@ def write_manifest(tmp_path: Path, name: str, base_url: str) -> str:
     path = tmp_path / "holidays.yaml"
     path.write_text(
         f"""
-apiVersion: ingest.dataplatform/v1
+apiVersion: ingestion.dataplatform/v1
 kind: RestApi
 metadata:
   name: {name}
@@ -91,7 +91,7 @@ def sqlite_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         "postgresql://ingest:ingest@127.0.0.1/postgres",
     )
     monkeypatch.setattr(
-        "ingest.warehouse.postgres",
+        "ingestion.warehouse.postgres",
         lambda credentials: sqlalchemy("sqlite:///" + path.as_posix()),
     )
     return path

@@ -8,8 +8,8 @@ import pytest
 from moto import mock_aws
 from pyarrow.parquet import read_table
 
-from ingest.bucket import BucketError, open_bucket
-from ingest.raw import write_raw_file
+from ingestion.bucket import BucketError, open_bucket
+from ingestion.raw import write_raw_file
 
 ROWS = [
     {"date": "2026-05-17", "local_name": "Syttende mai"},

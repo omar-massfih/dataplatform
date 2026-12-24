@@ -29,14 +29,14 @@ def assert_clean(tmp_path: Path, name: str, text: str) -> None:
 @pytest.mark.parametrize(
     "text",
     [
-        "from ingest.manifest import _parse\n",
-        "from ingest.manifest import _parse as parse\n",
-        "from ingest.manifest import Source, _parse\n",
-        "import ingest._internal\n",
-        "from ingest._internal import load\n",
+        "from ingestion.manifest import _parse\n",
+        "from ingestion.manifest import _parse as parse\n",
+        "from ingestion.manifest import Source, _parse\n",
+        "import ingestion._internal\n",
+        "from ingestion._internal import load\n",
         "from . import _parse\n",
         "from ._internal import load\n",
-        "from ingest.manifest import __hidden\n",
+        "from ingestion.manifest import __hidden\n",
     ],
 )
 def test_private_import_is_forbidden(tmp_path: Path, text: str) -> None:
@@ -47,11 +47,11 @@ def test_private_import_is_forbidden(tmp_path: Path, text: str) -> None:
     "text",
     [
         "from __future__ import annotations\n",
-        "from ingest.manifest import ManifestError, Source, load_manifest\n",
-        "import ingest.manifest\n",
-        "from ingest.manifest import load_manifest as read_manifest\n",
+        "from ingestion.manifest import ManifestError, Source, load_manifest\n",
+        "import ingestion.manifest\n",
+        "from ingestion.manifest import load_manifest as read_manifest\n",
         "from .manifest import load_manifest\n",
-        "from ingest.manifest import *\n",
+        "from ingestion.manifest import *\n",
     ],
 )
 def test_public_import_is_clean(tmp_path: Path, text: str) -> None:

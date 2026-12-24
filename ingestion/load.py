@@ -3,9 +3,9 @@ from zoneinfo import ZoneInfo
 
 import dlt
 
-from ingest.extract import ExtractedFile, extracted_files, read_extracted_file
-from ingest.manifest import Source
-from ingest.warehouse import read_dataset, write_dataset
+from ingestion.extract import ExtractedFile, extracted_files, read_extracted_file
+from ingestion.manifest import Source
+from ingestion.warehouse import read_dataset, write_dataset
 
 LOAD_TIMESTAMP_COLUMN = "loaded_at"
 _PIPELINE_SUFFIX = "_load"

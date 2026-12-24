@@ -4,7 +4,7 @@ import check_allowed_imports
 import check_no_comments
 
 ROOT = Path(__file__).resolve().parents[1]
-MESSAGE = "ingest import is forbidden"
+MESSAGE = "ingestion import is forbidden"
 
 
 def findings_for(tmp_path: Path, name: str, text: str) -> list[check_no_comments.Finding]:
@@ -15,7 +15,7 @@ def findings_for(tmp_path: Path, name: str, text: str) -> list[check_no_comments
 
 
 def test_forbidden_extract_import_of_load(tmp_path: Path) -> None:
-    findings = findings_for(tmp_path, "ingest/extract.py", "from ingest.load import load\n")
+    findings = findings_for(tmp_path, "ingestion/extract.py", "from ingestion.load import load\n")
     messages = []
     for finding in findings:
         messages.append(finding.message)
@@ -25,19 +25,21 @@ def test_forbidden_extract_import_of_load(tmp_path: Path) -> None:
 def test_allowed_current_import(tmp_path: Path) -> None:
     findings = findings_for(
         tmp_path,
-        "ingest/extract.py",
-        "from ingest.raw import raw_files\n",
+        "ingestion/extract.py",
+        "from ingestion.raw import raw_files\n",
     )
     assert findings == []
 
 
 def test_raw_can_import_bucket(tmp_path: Path) -> None:
-    findings = findings_for(tmp_path, "ingest/raw.py", "from ingest.bucket import open_bucket\n")
+    findings = findings_for(
+        tmp_path, "ingestion/raw.py", "from ingestion.bucket import open_bucket\n"
+    )
     assert findings == []
 
 
 def test_raw_cannot_import_load(tmp_path: Path) -> None:
-    findings = findings_for(tmp_path, "ingest/raw.py", "from ingest.load import load\n")
+    findings = findings_for(tmp_path, "ingestion/raw.py", "from ingestion.load import load\n")
     messages = []
     for finding in findings:
         messages.append(finding.message)

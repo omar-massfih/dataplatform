@@ -29,9 +29,9 @@ def assert_clean(tmp_path: Path, name: str, text: str) -> None:
 @pytest.mark.parametrize(
     "text",
     [
-        "import ingest.manifest as manifest\n",
-        "from ingest.manifest import load_manifest as read_manifest\n",
-        "from ingest.bucket import open_bucket as open\n",
+        "import ingestion.manifest as manifest\n",
+        "from ingestion.manifest import load_manifest as read_manifest\n",
+        "from ingestion.bucket import open_bucket as open\n",
         "from .manifest import load_manifest as read_manifest\n",
     ],
 )
@@ -43,11 +43,11 @@ def test_import_alias_is_forbidden(tmp_path: Path, text: str) -> None:
     "text",
     [
         "from __future__ import annotations\n",
-        "from ingest.manifest import ManifestError, Source, load_manifest\n",
-        "import ingest.manifest\n",
-        "from ingest.bucket import open_bucket\n",
+        "from ingestion.manifest import ManifestError, Source, load_manifest\n",
+        "import ingestion.manifest\n",
+        "from ingestion.bucket import open_bucket\n",
         "from .manifest import load_manifest\n",
-        "from ingest.manifest import *\n",
+        "from ingestion.manifest import *\n",
     ],
 )
 def test_import_without_alias_is_clean(tmp_path: Path, text: str) -> None:
