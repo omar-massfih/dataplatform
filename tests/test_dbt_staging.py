@@ -18,6 +18,19 @@ from ingestion.transform import transform
 
 PROJECT = Path(__file__).resolve().parents[1] / "transformation"
 ROWS = [("2026-05-17", "Syttende mai")]
+STATION_ROWS = [("6026", "Test station")]
+STATION_COLUMNS = [
+    "station_id",
+    "name",
+    "address",
+    "capacity",
+    "cross_street",
+    "is_virtual_station",
+    "lat",
+    "lon",
+    "valid_from",
+    "valid_to",
+]
 
 
 def postgres_settings() -> dict[str, str]:
@@ -62,6 +75,72 @@ def s3_bucket(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
         yield
 
 
+def write_stations_manifest(tmp_path: Path, base_url: str) -> str:
+    path = tmp_path / "stations.yaml"
+    path.write_text(
+        f"""
+apiVersion: ingestion.dataplatform/v1
+kind: RestApi
+metadata:
+  name: stations
+spec:
+  client:
+    base_url: {base_url}
+    paginator: single_page
+  resource_defaults:
+    table_name: stations
+    primary_key: station_id
+  resources:
+    - name: stations
+      endpoint:
+        path: station_information.json
+        data_selector: data.stations
+""",
+        encoding="utf-8",
+    )
+    return str(path)
+
+
+class StationsHandler(BaseHTTPRequestHandler):
+    name = "Test station"
+
+    def do_GET(self) -> None:
+        body = json.dumps(
+            {
+                "data": {
+                    "stations": [
+                        {
+                            "station_id": "6026",
+                            "name": self.name,
+                            "address": "Testveien 1",
+                            "capacity": 12,
+                            "cross_street": "Testgata",
+                            "is_virtual_station": False,
+                            "lat": 59.9,
+                            "lon": 10.7,
+                            "rental_uris": {
+                                "android": "oslobysykkel://stations/6026",
+                                "ios": "oslobysykkel://stations/6026",
+                            },
+                            "station_area": {
+                                "type": "MultiPolygon",
+                                "coordinates": [[[[10.7, 59.9]]]],
+                            },
+                        }
+                    ]
+                }
+            }
+        ).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, format: str, *args: object) -> None:
+        return
+
+
 class TwoHolidaysHandler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         body = json.dumps(
@@ -89,6 +168,12 @@ def holidays_api() -> Iterator[str]:
 @pytest.fixture
 def two_holidays_api() -> Iterator[str]:
     yield from serve(TwoHolidaysHandler)
+
+
+@pytest.fixture
+def stations_api() -> Iterator[str]:
+    StationsHandler.name = "Test station"
+    yield from serve(StationsHandler)
 
 
 @pytest.fixture
@@ -152,6 +237,13 @@ def run_dbt(tmp_path: Path) -> None:
     )
 
 
+def ingest_stations(tmp_path: Path, stations_api: str) -> None:
+    source = load_manifest(write_stations_manifest(tmp_path, stations_api))
+    extract(source)
+    load(source)
+    transform(source)
+
+
 def staging_rows(dbname: str) -> list[tuple[str, str]]:
     with connect(dbname) as conn:
         with conn.cursor() as cursor:
@@ -208,6 +300,30 @@ def dim_date_row(dbname: str, day: str) -> tuple[object, ...]:
     )
 
 
+def station_staging_rows(dbname: str) -> list[tuple[str, str]]:
+    with connect(dbname) as conn:
+        with conn.cursor() as cursor:
+            cursor.execute(
+                "select station_id, name from staging.stg_stations__stations "
+                "order by station_id, name"
+            )
+            rows = cursor.fetchall()
+    staged = []
+    for station_id, name in rows:
+        staged.append((str(station_id), str(name)))
+    return staged
+
+
+def station_staging_columns(dbname: str) -> list[str]:
+    with connect(dbname) as conn:
+        with conn.cursor() as cursor:
+            cursor.execute("select * from staging.stg_stations__stations")
+            columns = []
+            for item in cursor.description:
+                columns.append(item[0])
+    return columns
+
+
 def dim_date_count(dbname: str) -> int:
     with connect(dbname) as conn:
         with conn.cursor() as cursor:
@@ -219,18 +335,19 @@ def dim_date_count(dbname: str) -> int:
 
 
 def test_staging_keeps_current_holiday_rows(
-    tmp_path: Path, holidays_api: str, s3_bucket: None, postgres_db: str
+    tmp_path: Path, holidays_api: str, stations_api: str, s3_bucket: None, postgres_db: str
 ) -> None:
     source = load_manifest(write_manifest(tmp_path, "holidays", holidays_api))
     extract(source)
     load(source)
     transform(source)
+    ingest_stations(tmp_path, stations_api)
     run_dbt(tmp_path)
     assert staging_rows(postgres_db) == ROWS
 
 
 def test_staging_drops_closed_holiday_versions(
-    tmp_path: Path, holidays_api: str, s3_bucket: None, postgres_db: str
+    tmp_path: Path, holidays_api: str, stations_api: str, s3_bucket: None, postgres_db: str
 ) -> None:
     source = load_manifest(write_manifest(tmp_path, "holidays", holidays_api, primary_key="[date]"))
     extract(source)
@@ -240,17 +357,19 @@ def test_staging_drops_closed_holiday_versions(
     extract(source)
     load(source)
     transform(source)
+    ingest_stations(tmp_path, stations_api)
     run_dbt(tmp_path)
     assert staging_rows(postgres_db) == [("2026-05-17", "National day")]
 
 
 def test_dim_date_marks_holiday_and_non_holiday(
-    tmp_path: Path, holidays_api: str, s3_bucket: None, postgres_db: str
+    tmp_path: Path, holidays_api: str, stations_api: str, s3_bucket: None, postgres_db: str
 ) -> None:
     source = load_manifest(write_manifest(tmp_path, "holidays", holidays_api))
     extract(source)
     load(source)
     transform(source)
+    ingest_stations(tmp_path, stations_api)
     run_dbt(tmp_path)
     holiday = dim_date_row(postgres_db, "2026-05-17")
     other = dim_date_row(postgres_db, "2026-05-18")
@@ -284,12 +403,40 @@ def test_dim_date_marks_holiday_and_non_holiday(
 
 
 def test_dim_date_aggregates_two_holidays_on_one_date(
-    tmp_path: Path, two_holidays_api: str, s3_bucket: None, postgres_db: str
+    tmp_path: Path, two_holidays_api: str, stations_api: str, s3_bucket: None, postgres_db: str
 ) -> None:
     source = load_manifest(write_manifest(tmp_path, "holidays", two_holidays_api))
     extract(source)
     load(source)
     transform(source)
+    ingest_stations(tmp_path, stations_api)
     run_dbt(tmp_path)
     holiday = dim_date_row(postgres_db, "2026-05-17")
     assert holiday[7:10] == (True, 2, "Grunnlovsdag, Syttende mai")
+
+
+def test_staging_keeps_current_station_rows(
+    tmp_path: Path, holidays_api: str, stations_api: str, s3_bucket: None, postgres_db: str
+) -> None:
+    source = load_manifest(write_manifest(tmp_path, "holidays", holidays_api))
+    extract(source)
+    load(source)
+    transform(source)
+    ingest_stations(tmp_path, stations_api)
+    run_dbt(tmp_path)
+    assert station_staging_rows(postgres_db) == STATION_ROWS
+    assert station_staging_columns(postgres_db) == STATION_COLUMNS
+
+
+def test_staging_drops_closed_station_versions(
+    tmp_path: Path, holidays_api: str, stations_api: str, s3_bucket: None, postgres_db: str
+) -> None:
+    source = load_manifest(write_manifest(tmp_path, "holidays", holidays_api))
+    extract(source)
+    load(source)
+    transform(source)
+    ingest_stations(tmp_path, stations_api)
+    StationsHandler.name = "Renamed station"
+    ingest_stations(tmp_path, stations_api)
+    run_dbt(tmp_path)
+    assert station_staging_rows(postgres_db) == [("6026", "Renamed station")]

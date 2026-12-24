@@ -3,3 +3,8 @@ sources:
     schema: holidays_transform
     tables:
       - name: public_holidays
+  - name: stations_transform
+    schema: stations_transform
+    tables:
+      - name: stations
+
