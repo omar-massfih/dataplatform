@@ -16,8 +16,7 @@ ALLOWED = {
     "ingest.transform": frozenset({"ingest.load", "ingest.manifest", "ingest.warehouse"}),
     "ingest.load": frozenset({"ingest.extract", "ingest.manifest", "ingest.warehouse"}),
     "ingest.extract": frozenset({"ingest.bucket", "ingest.manifest", "ingest.raw"}),
-    "ingest.raw.reader": frozenset({"ingest.bucket"}),
-    "ingest.raw.writer": frozenset({"ingest.bucket"}),
+    "ingest.raw": frozenset({"ingest.bucket"}),
     "ingest.manifest": frozenset(),
     "ingest.warehouse": frozenset(),
     "ingest.bucket": frozenset(),
@@ -43,12 +42,6 @@ def module_name(path: Path, root: Path) -> str | None:
     if not parts:
         return None
     return ".".join(parts)
-
-
-def imported_unit(module: str) -> str:
-    if module == "ingest.raw" or module.startswith("ingest.raw."):
-        return "ingest.raw"
-    return module
 
 
 def is_self(importer: str, imported: str) -> bool:
@@ -95,10 +88,9 @@ def imported_modules(current: str, node: ast.Import | ast.ImportFrom) -> list[st
 
 
 def is_allowed(importer: str, imported: str) -> bool:
-    unit = imported_unit(imported)
-    if is_self(importer, unit):
+    if is_self(importer, imported):
         return True
-    return unit in ALLOWED.get(importer, frozenset())
+    return imported in ALLOWED.get(importer, frozenset())
 
 
 class AllowedImportVisitor(ast.NodeVisitor):
