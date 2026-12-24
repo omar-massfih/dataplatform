@@ -1,0 +1,23 @@
+apiVersion: ingestion.dataplatform/v1
+kind: RestApi
+metadata:
+  name: weather
+spec:
+  client:
+    base_url: https://frost.met.no/
+    paginator: single_page
+    auth: http_basic
+  resource_defaults:
+    table_name: weather_observations
+    primary_key: [source_id, reference_time]
+  resources:
+    - name: oslo_hourly
+      endpoint:
+        path: observations/v0.jsonld
+        data_selector: data
+        params:
+          sources: SN18700
+          elements: air_temperature,sum(precipitation_amount PT1H),wind_speed
+          timeresolutions: PT1H
+          levels: default
+          referencetime: 2026-06-01T00:00:00Z/2030-01-01T00:00:00Z
