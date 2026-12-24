@@ -1,0 +1,11 @@
+[project]
+name = "transformation"
+version = "0.1.0"
+description = "Oslo data platform transformation."
+requires-python = ">=3.13"
+dependencies = [
+    "dbt-postgres>=1.11.0",
+]
+
+[tool.uv]
+package = false

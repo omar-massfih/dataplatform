@@ -11,7 +11,7 @@ METHOD_MESSAGE = "unused method is forbidden"
 
 
 def repo_root() -> Path:
-    return Path(__file__).resolve().parents[2]
+    return Path(__file__).resolve().parents[1]
 
 
 def is_dunder(name: str) -> bool:

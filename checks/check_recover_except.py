@@ -6,20 +6,25 @@ from pathlib import Path
 
 import check_no_comments
 
-MESSAGE = "list comprehension is forbidden"
+MESSAGE = "catch an exception only where the program can recover"
 
 
 def repo_root() -> Path:
-    return Path(__file__).resolve().parents[2]
+    return Path(__file__).resolve().parents[1]
 
 
-class ListComprehensionVisitor(ast.NodeVisitor):
+def only_reraises(node: ast.ExceptHandler) -> bool:
+    return bool(node.body) and all(isinstance(stmt, ast.Raise) for stmt in node.body)
+
+
+class RecoverExceptVisitor(ast.NodeVisitor):
     def __init__(self, path: str) -> None:
         self.path = path
         self.findings: list[check_no_comments.Finding] = []
 
-    def visit_ListComp(self, node: ast.ListComp) -> None:
-        self.findings.append(check_no_comments.Finding(self.path, node.lineno, MESSAGE))
+    def visit_ExceptHandler(self, node: ast.ExceptHandler) -> None:
+        if only_reraises(node):
+            self.findings.append(check_no_comments.Finding(self.path, node.lineno, MESSAGE))
         self.generic_visit(node)
 
 
@@ -29,7 +34,7 @@ def check_python(path: Path, root: Path) -> list[check_no_comments.Finding]:
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     except (SyntaxError, UnicodeDecodeError) as err:
         return [check_no_comments.Finding(relative, 1, f"could not parse Python: {err}")]
-    visitor = ListComprehensionVisitor(relative)
+    visitor = RecoverExceptVisitor(relative)
     visitor.visit(tree)
     return visitor.findings
 

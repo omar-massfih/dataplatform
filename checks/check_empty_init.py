@@ -9,7 +9,7 @@ MESSAGE = "empty __init__.py is forbidden"
 
 
 def repo_root() -> Path:
-    return Path(__file__).resolve().parents[2]
+    return Path(__file__).resolve().parents[1]
 
 
 def check_file(path: Path, root: Path) -> list[check_no_comments.Finding]:

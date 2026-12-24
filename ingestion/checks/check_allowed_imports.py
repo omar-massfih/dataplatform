@@ -9,7 +9,7 @@ import check_no_comments
 MESSAGE = "ingestion import is forbidden"
 
 ALLOWED = {
-    "ingestion.ingestion_runner.main": frozenset({"ingestion.run"}),
+    "ingestion.main": frozenset({"ingestion.run"}),
     "ingestion.run": frozenset(
         {"ingestion.extract", "ingestion.load", "ingestion.transform", "ingestion.manifest"}
     ),

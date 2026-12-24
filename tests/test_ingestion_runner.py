@@ -14,7 +14,7 @@ from moto import mock_aws
 from pyarrow.parquet import read_table
 
 from ingestion.bucket import BucketError, open_bucket
-from ingestion.ingestion_runner.main import main
+from ingestion.main import main
 from ingestion.manifest import ManifestError
 from ingestion.warehouse import WarehouseError
 

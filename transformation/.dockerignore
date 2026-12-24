@@ -1,0 +1,16 @@
+.git
+.venv
+venv
+__pycache__
+*.py[cod]
+.env
+.ruff_cache
+.pytest_cache
+.mypy_cache
+.DS_Store
+.idea
+.vscode
+target
+logs
+dbt_packages
+.user.yml
