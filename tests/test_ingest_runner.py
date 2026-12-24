@@ -8,15 +8,15 @@ from threading import Thread
 
 import boto3
 import pytest
+from dlt.common.exceptions import DltException
 from dlt.destinations import sqlalchemy
 from moto import mock_aws
 from pyarrow.parquet import read_table
 
-from ingest.bucket import open_bucket
-from ingest.extract import ExtractError
+from ingest.bucket import BucketError, open_bucket
 from ingest.ingest_runner.main import main
-from ingest.load import LoadError
 from ingest.manifest import ManifestError
+from ingest.warehouse import WarehouseError
 
 ROWS = [{"date": "2026-05-17", "localName": "Syttende mai"}]
 LOADED = [("2026-05-17", "Syttende mai")]
@@ -182,18 +182,16 @@ def test_main_extracts_loads_and_transforms_several_manifests(
     assert loaded_rows(sqlite_db, f"{weather}_transform") == LOADED
 
 
-def test_main_without_paths_is_a_manifest_error(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_main_without_paths_exits(monkeypatch: pytest.MonkeyPatch) -> None:
     set_argv(monkeypatch)
-    with pytest.raises(ManifestError):
+    with pytest.raises(SystemExit, match="expected a manifest path"):
         main()
 
 
-def test_main_missing_file_is_a_manifest_error(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_main_missing_file_is_an_os_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     path = str(tmp_path / "missing.yaml")
     set_argv(monkeypatch, path)
-    with pytest.raises(ManifestError, match="missing.yaml"):
+    with pytest.raises(OSError, match="missing.yaml"):
         main()
 
 
@@ -206,29 +204,29 @@ def test_main_invalid_manifest_is_a_manifest_error(
         main()
 
 
-def test_main_fetch_failure_is_an_extract_error(
+def test_main_fetch_failure_is_a_dlt_error(
     tmp_path: Path, missing_api: str, s3_bucket: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     name = source_name(tmp_path, "holidays")
     path = write_manifest(tmp_path, "holidays.yaml", manifest(name, missing_api))
     set_argv(monkeypatch, path)
-    with pytest.raises(ExtractError):
+    with pytest.raises(DltException):
         main()
     assert open_bucket().glob(f"{name}/public_holidays/*/*.parquet") == []
 
 
-def test_main_missing_bucket_url_is_an_extract_error(
+def test_main_missing_bucket_url_is_a_bucket_error(
     tmp_path: Path, holidays_api: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("DESTINATION__FILESYSTEM__BUCKET_URL", raising=False)
     name = source_name(tmp_path, "holidays")
     path = write_manifest(tmp_path, "holidays.yaml", manifest(name, holidays_api))
     set_argv(monkeypatch, path)
-    with pytest.raises(ExtractError, match="DESTINATION__FILESYSTEM__BUCKET_URL"):
+    with pytest.raises(BucketError, match="DESTINATION__FILESYSTEM__BUCKET_URL"):
         main()
 
 
-def test_main_missing_credentials_is_a_load_error(
+def test_main_missing_credentials_is_a_warehouse_error(
     tmp_path: Path,
     holidays_api: str,
     s3_bucket: None,
@@ -238,7 +236,7 @@ def test_main_missing_credentials_is_a_load_error(
     name = source_name(tmp_path, "holidays")
     path = write_manifest(tmp_path, "holidays.yaml", manifest(name, holidays_api))
     set_argv(monkeypatch, path)
-    with pytest.raises(LoadError, match="DESTINATION__POSTGRES__CREDENTIALS"):
+    with pytest.raises(WarehouseError, match="DESTINATION__POSTGRES__CREDENTIALS"):
         main()
     keys = open_bucket().glob(f"{name}/public_holidays/*/*.parquet")
     assert len(keys) == 1

@@ -4,6 +4,8 @@ from pathlib import Path
 from threading import Thread
 
 import pytest
+import yaml
+from dlt.common.exceptions import DltException
 
 from ingest.manifest import ManifestError, load_manifest
 
@@ -15,6 +17,8 @@ metadata:
 spec:
   client:
     base_url: https://date.nager.at/api/v3/
+  resource_defaults:
+    primary_key: [date, local_name]
   resources:
     - name: public_holidays
       endpoint:
@@ -36,21 +40,27 @@ def test_load_manifest_returns_a_source(tmp_path: Path) -> None:
 def test_key_reads_resource_primary_key(tmp_path: Path) -> None:
     text = VALID.replace(
         "        path: PublicHolidays/2026/NO\n",
-        "        path: PublicHolidays/2026/NO\n      primary_key: [date, local_name]\n",
+        "        path: PublicHolidays/2026/NO\n      primary_key: [date]\n",
     )
     source = load_manifest(write_manifest(tmp_path, text))
-    assert source.key("public_holidays") == ["date", "local_name"]
+    assert source.key("public_holidays") == ["date"]
 
 
-def test_missing_file_is_a_manifest_error(tmp_path: Path) -> None:
+def test_missing_primary_key_is_a_manifest_error(tmp_path: Path) -> None:
+    text = VALID.replace("  resource_defaults:\n    primary_key: [date, local_name]\n", "")
+    with pytest.raises(ManifestError):
+        load_manifest(write_manifest(tmp_path, text))
+
+
+def test_missing_file_is_an_os_error(tmp_path: Path) -> None:
     path = str(tmp_path / "missing.yaml")
-    with pytest.raises(ManifestError, match="missing.yaml"):
+    with pytest.raises(OSError, match="missing.yaml"):
         load_manifest(path)
 
 
-def test_invalid_yaml_is_a_manifest_error(tmp_path: Path) -> None:
+def test_invalid_yaml_is_a_yaml_error(tmp_path: Path) -> None:
     path = write_manifest(tmp_path, "kind: [unterminated\n")
-    with pytest.raises(ManifestError):
+    with pytest.raises(yaml.YAMLError):
         load_manifest(path)
 
 
@@ -69,12 +79,7 @@ def test_non_mapping_is_a_manifest_error(tmp_path: Path) -> None:
         VALID.replace("  name: holidays\n", ""),
         VALID.replace(
             "spec:\n  client:\n    base_url: https://date.nager.at/api/v3/\n"
-            "  resources:\n    - name: public_holidays\n      endpoint:\n"
-            "        path: PublicHolidays/2026/NO\n",
-            "",
-        ),
-        VALID.replace("    base_url: https://date.nager.at/api/v3/\n", ""),
-        VALID.replace(
+            "  resource_defaults:\n    primary_key: [date, local_name]\n"
             "  resources:\n    - name: public_holidays\n      endpoint:\n"
             "        path: PublicHolidays/2026/NO\n",
             "",
@@ -83,6 +88,23 @@ def test_non_mapping_is_a_manifest_error(tmp_path: Path) -> None:
 )
 def test_missing_required_fields_are_manifest_errors(tmp_path: Path, text: str) -> None:
     with pytest.raises(ManifestError):
+        load_manifest(write_manifest(tmp_path, text))
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        VALID.replace("    base_url: https://date.nager.at/api/v3/\n", ""),
+        VALID.replace(
+            "  resource_defaults:\n    primary_key: [date, local_name]\n"
+            "  resources:\n    - name: public_holidays\n      endpoint:\n"
+            "        path: PublicHolidays/2026/NO\n",
+            "",
+        ),
+    ],
+)
+def test_invalid_spec_is_a_dlt_error(tmp_path: Path, text: str) -> None:
+    with pytest.raises(DltException):
         load_manifest(write_manifest(tmp_path, text))
 
 
@@ -120,6 +142,7 @@ def test_dlt_resource_hints_in_spec_are_accepted(tmp_path: Path) -> None:
         VALID.replace("name: holidays", "name: 1"),
         VALID.replace(
             "spec:\n  client:\n    base_url: https://date.nager.at/api/v3/\n"
+            "  resource_defaults:\n    primary_key: [date, local_name]\n"
             "  resources:\n    - name: public_holidays\n      endpoint:\n"
             "        path: PublicHolidays/2026/NO\n",
             "spec: holidays\n",
@@ -194,6 +217,7 @@ spec:
     paginator: single_page
   resource_defaults:
     table_name: public_holidays
+    primary_key: [date, local_name]
   resources:
     - name: no_2026
       endpoint:
@@ -210,8 +234,8 @@ spec:
     ]
 
 
-def test_records_fetch_failure_is_a_manifest_error(tmp_path: Path, missing_api: str) -> None:
+def test_records_fetch_failure_is_a_dlt_error(tmp_path: Path, missing_api: str) -> None:
     text = VALID.replace("https://date.nager.at/api/v3/", missing_api)
     source = load_manifest(write_manifest(tmp_path, text))
-    with pytest.raises(ManifestError):
+    with pytest.raises(DltException):
         list(source.records())

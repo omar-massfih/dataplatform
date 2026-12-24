@@ -3,43 +3,25 @@ from zoneinfo import ZoneInfo
 
 import dlt
 
-from ingest.extract import ExtractedFile, ExtractError, extracted_files, read_extracted_file
+from ingest.extract import ExtractedFile, extracted_files, read_extracted_file
 from ingest.manifest import Source
-from ingest.warehouse import WarehouseError, read_dataset, write_dataset
+from ingest.warehouse import read_dataset, write_dataset
 
 LOAD_TIMESTAMP_COLUMN = "loaded_at"
 _PIPELINE_SUFFIX = "_load"
 
 
-class LoadError(Exception):
-    pass
-
-
 def load(source: Source) -> None:
-    try:
-        files = extracted_files(source)
-        if not files:
-            raise LoadError(f"{source.name}: no extracted files")
+    files = extracted_files(source)
+    if not files:
+        return
 
-        loaded_at = datetime.now(ZoneInfo("Europe/Oslo"))
-        write_dataset(f"{source.name}{_PIPELINE_SUFFIX}", source.name, _rows(files, loaded_at))
-    except ExtractError as err:
-        raise LoadError(f"{source.name}: {err}") from err
-    except WarehouseError as err:
-        raise LoadError(f"{source.name}: {err}") from err
+    loaded_at = datetime.now(ZoneInfo("Europe/Oslo"))
+    write_dataset(f"{source.name}{_PIPELINE_SUFFIX}", source.name, _rows(files, loaded_at))
 
 
 def loaded_tables(source: Source) -> dict[str, list[dict]]:
-    try:
-        loaded = read_dataset(f"{source.name}{_PIPELINE_SUFFIX}", source.name)
-    except WarehouseError as err:
-        raise LoadError(f"{source.name}: {err}") from err
-
-    for name, rows in loaded.items():
-        if rows and LOAD_TIMESTAMP_COLUMN not in rows[0]:
-            raise LoadError(f"{name}: expected {LOAD_TIMESTAMP_COLUMN}")
-
-    return loaded
+    return read_dataset(f"{source.name}{_PIPELINE_SUFFIX}", source.name)
 
 
 def _rows(files: list[ExtractedFile], loaded_at: datetime) -> object:

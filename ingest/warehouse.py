@@ -1,7 +1,6 @@
 import os
 
 import dlt
-from dlt.common.exceptions import DltException
 from dlt.destinations import postgres
 
 _CREDENTIALS = "DESTINATION__POSTGRES__CREDENTIALS"
@@ -13,22 +12,14 @@ class WarehouseError(Exception):
 
 def write_dataset(pipeline_name: str, dataset_name: str, data: object) -> None:
     pipeline = _pipeline(pipeline_name, dataset_name)
-
-    try:
-        pipeline.sync_destination()
-        pipeline.run(data)
-    except DltException as err:
-        raise WarehouseError(str(err)) from err
+    pipeline.sync_destination()
+    pipeline.run(data)
 
 
 def read_dataset(pipeline_name: str, dataset_name: str) -> dict[str, list[dict]]:
     pipeline = _pipeline(pipeline_name, dataset_name)
-
-    try:
-        pipeline.sync_destination()
-        return _tables(pipeline)
-    except DltException as err:
-        raise WarehouseError(str(err)) from err
+    pipeline.sync_destination()
+    return _tables(pipeline)
 
 
 def _pipeline(pipeline_name: str, dataset_name: str) -> dlt.Pipeline:
@@ -36,14 +27,11 @@ def _pipeline(pipeline_name: str, dataset_name: str) -> dlt.Pipeline:
     if not credentials:
         raise WarehouseError(f"expected {_CREDENTIALS}")
 
-    try:
-        return dlt.pipeline(
-            pipeline_name=pipeline_name,
-            destination=postgres(credentials),
-            dataset_name=dataset_name,
-        )
-    except DltException as err:
-        raise WarehouseError(str(err)) from err
+    return dlt.pipeline(
+        pipeline_name=pipeline_name,
+        destination=postgres(credentials),
+        dataset_name=dataset_name,
+    )
 
 
 def _tables(pipeline: dlt.Pipeline) -> dict[str, list[dict]]:

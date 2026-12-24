@@ -1,30 +1,21 @@
 import dlt
 
-from ingest.load import LOAD_TIMESTAMP_COLUMN, LoadError, loaded_tables
+from ingest.load import LOAD_TIMESTAMP_COLUMN, loaded_tables
 from ingest.manifest import Source
-from ingest.warehouse import WarehouseError, write_dataset
+from ingest.warehouse import write_dataset
 
 VALID_FROM_COLUMN = "valid_from"
 VALID_TO_COLUMN = "valid_to"
 _PIPELINE_SUFFIX = "_transform"
 
 
-class TransformError(Exception):
-    pass
-
-
 def transform(source: Source) -> None:
-    try:
-        loaded = loaded_tables(source)
-        if not loaded:
-            raise TransformError(f"{source.name}: no loaded tables")
+    loaded = loaded_tables(source)
+    if not loaded:
+        return
 
-        name = f"{source.name}{_PIPELINE_SUFFIX}"
-        write_dataset(name, name, _resources(source, loaded))
-    except LoadError as err:
-        raise TransformError(f"{source.name}: {err}") from err
-    except WarehouseError as err:
-        raise TransformError(f"{source.name}: {err}") from err
+    name = f"{source.name}{_PIPELINE_SUFFIX}"
+    write_dataset(name, name, _resources(source, loaded))
 
 
 def _resources(source: Source, loaded: dict[str, list[dict]]) -> list[object]:
@@ -32,8 +23,6 @@ def _resources(source: Source, loaded: dict[str, list[dict]]) -> list[object]:
 
     for name, rows in loaded.items():
         primary_key = source.key(name)
-        if not primary_key:
-            raise TransformError(f"{source.name}: {name}: expected a primary key")
         resources.append(_resource(name, _current_rows(rows, primary_key), primary_key))
 
     return resources

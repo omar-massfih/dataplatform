@@ -9,9 +9,11 @@ import pytest
 from dlt.destinations import sqlalchemy
 from moto import mock_aws
 
+from ingest.bucket import BucketError
 from ingest.extract import extract
-from ingest.load import LOAD_TIMESTAMP_COLUMN, LoadError, load, loaded_tables
+from ingest.load import LOAD_TIMESTAMP_COLUMN, load, loaded_tables
 from ingest.manifest import load_manifest
+from ingest.warehouse import WarehouseError
 
 ROWS = [("2026-05-17", "Syttende mai")]
 
@@ -30,6 +32,7 @@ spec:
     paginator: single_page
   resource_defaults:
     table_name: public_holidays
+    primary_key: [date, local_name]
   resources:
     - name: no_2026
       endpoint:
@@ -155,31 +158,31 @@ def test_second_extract_appends_new_rows(
     assert loaded_rows(sqlite_db, name) == ROWS + ROWS
 
 
-def test_missing_credentials_is_a_load_error(
+def test_missing_credentials_is_a_warehouse_error(
     tmp_path: Path, holidays_api: str, s3_bucket: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("DESTINATION__POSTGRES__CREDENTIALS", raising=False)
     source = load_manifest(write_manifest(tmp_path, source_name(tmp_path), holidays_api))
     extract(source)
-    with pytest.raises(LoadError, match="DESTINATION__POSTGRES__CREDENTIALS"):
+    with pytest.raises(WarehouseError, match="DESTINATION__POSTGRES__CREDENTIALS"):
         load(source)
 
 
-def test_missing_bucket_url_is_a_load_error(
+def test_missing_bucket_url_is_a_bucket_error(
     tmp_path: Path, holidays_api: str, sqlite_db: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     source = load_manifest(write_manifest(tmp_path, source_name(tmp_path), holidays_api))
     monkeypatch.delenv("DESTINATION__FILESYSTEM__BUCKET_URL", raising=False)
-    with pytest.raises(LoadError, match="DESTINATION__FILESYSTEM__BUCKET_URL"):
+    with pytest.raises(BucketError, match="DESTINATION__FILESYSTEM__BUCKET_URL"):
         load(source)
 
 
-def test_missing_extracted_files_is_a_load_error(
+def test_load_without_extracted_files_writes_nothing(
     tmp_path: Path, holidays_api: str, s3_bucket: None, sqlite_db: Path
 ) -> None:
     source = load_manifest(write_manifest(tmp_path, source_name(tmp_path), holidays_api))
-    with pytest.raises(LoadError, match="no extracted files"):
-        load(source)
+    load(source)
+    assert loaded_tables(source) == {}
 
 
 def test_loaded_tables_returns_loaded_rows(
@@ -204,10 +207,10 @@ def test_loaded_tables_returns_no_tables_before_load(
     assert loaded_tables(source) == {}
 
 
-def test_loaded_tables_missing_credentials_is_a_load_error(
+def test_loaded_tables_missing_credentials_is_a_warehouse_error(
     tmp_path: Path, holidays_api: str, s3_bucket: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("DESTINATION__POSTGRES__CREDENTIALS", raising=False)
     source = load_manifest(write_manifest(tmp_path, source_name(tmp_path), holidays_api))
-    with pytest.raises(LoadError, match="DESTINATION__POSTGRES__CREDENTIALS"):
+    with pytest.raises(WarehouseError, match="DESTINATION__POSTGRES__CREDENTIALS"):
         loaded_tables(source)

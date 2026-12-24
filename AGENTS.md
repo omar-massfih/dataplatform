@@ -5,6 +5,7 @@
 - Source contains no docstrings.
 - Markdown exists only where it is explicitly allowed.
 - Catch Exception only at the top.
+- Catch an exception only where the program can recover.
 - Complexity is the enemy. Fight it in every change.
 - Working code is not enough. Keep the design simple.
 - Modules should be deep. Hide work behind a small interface.
