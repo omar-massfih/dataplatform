@@ -13,9 +13,24 @@ WEATHER_ROWS = [("SN18700:0", "2026-06-01T00:00:00+00:00")]
 WEATHER_COLUMNS = [
     "source_id",
     "reference_time",
+    "observations",
     "valid_from",
     "valid_to",
 ]
+WEATHER_OBSERVATIONS = (
+    '[{"elementId":"air_temperature","value":7.2},'
+    '{"elementId":"sum(precipitation_amount PT1H)","value":0.4},'
+    '{"elementId":"wind_speed","value":3.1}]'
+)
+FCT_WEATHER_COLUMNS = [
+    "source_id",
+    "reference_time",
+    "date",
+    "air_temperature",
+    "precipitation_amount",
+    "wind_speed",
+]
+FCT_WEATHER_ROW = ("SN18700:0", "2026-06-01T00:00:00+00:00", "2026-06-01", 7.2, 0.4, 3.1)
 STATION_COLUMNS = [
     "station_id",
     "name",
@@ -161,6 +176,7 @@ def create_transform_tables(dbname: str) -> None:
                 "create table weather_transform.weather_observations ("
                 "source_id varchar not null, "
                 "reference_time timestamptz not null, "
+                "observations varchar not null, "
                 "valid_from timestamptz, "
                 "valid_to timestamptz)"
             )
@@ -207,9 +223,15 @@ def insert_weather(dbname: str, valid_to: str | None = None) -> None:
         with conn.cursor() as cursor:
             cursor.execute(
                 "insert into weather_transform.weather_observations "
-                "(source_id, reference_time, valid_from, valid_to) "
-                "values (%s, %s, %s, %s)",
-                ("SN18700:0", "2026-06-01T00:00:00+00:00", OPEN_FROM, valid_to),
+                "(source_id, reference_time, observations, valid_from, valid_to) "
+                "values (%s, %s, %s, %s, %s)",
+                (
+                    "SN18700:0",
+                    "2026-06-01T00:00:00+00:00",
+                    WEATHER_OBSERVATIONS,
+                    OPEN_FROM,
+                    valid_to,
+                ),
             )
         conn.commit()
 
@@ -369,6 +391,55 @@ def weather_staging_columns(dbname: str) -> list[str]:
     return columns
 
 
+def fct_weather_row(dbname: str) -> tuple[object, ...]:
+    with connect(dbname) as conn:
+        with conn.cursor() as cursor:
+            cursor.execute(
+                "select source_id, reference_time, date, air_temperature, "
+                "precipitation_amount, wind_speed from marts.fct_weather "
+                "order by source_id, reference_time"
+            )
+            row = cursor.fetchone()
+    if row is None:
+        raise AssertionError("marts.fct_weather")
+    (
+        source_id,
+        reference_time,
+        date,
+        air_temperature,
+        precipitation_amount,
+        wind_speed,
+    ) = row
+    return (
+        str(source_id),
+        reference_time.isoformat(),
+        str(date),
+        air_temperature,
+        precipitation_amount,
+        wind_speed,
+    )
+
+
+def fct_weather_columns(dbname: str) -> list[str]:
+    with connect(dbname) as conn:
+        with conn.cursor() as cursor:
+            cursor.execute("select * from marts.fct_weather")
+            columns = []
+            for item in cursor.description:
+                columns.append(item[0])
+    return columns
+
+
+def fct_weather_count(dbname: str) -> int:
+    with connect(dbname) as conn:
+        with conn.cursor() as cursor:
+            cursor.execute("select count(*) from marts.fct_weather")
+            row = cursor.fetchone()
+    if row is None:
+        raise AssertionError("marts.fct_weather")
+    return int(row[0])
+
+
 def dim_station_count(dbname: str) -> int:
     with connect(dbname) as conn:
         with conn.cursor() as cursor:
@@ -511,3 +582,22 @@ def test_staging_drops_closed_weather_versions(tmp_path: Path, postgres_db: str)
     insert_weather(postgres_db)
     run_dbt(tmp_path)
     assert weather_staging_rows(postgres_db) == WEATHER_ROWS
+
+
+def test_fct_weather_joins_dim_date(tmp_path: Path, postgres_db: str) -> None:
+    seed_current_rows(postgres_db)
+    run_dbt(tmp_path)
+    assert fct_weather_count(postgres_db) == 1
+    assert fct_weather_row(postgres_db) == FCT_WEATHER_ROW
+    assert fct_weather_columns(postgres_db) == FCT_WEATHER_COLUMNS
+
+
+def test_fct_weather_drops_closed_weather_versions(tmp_path: Path, postgres_db: str) -> None:
+    create_transform_tables(postgres_db)
+    insert_holiday(postgres_db, "2026-05-17", "Syttende mai")
+    insert_station(postgres_db, "Test station")
+    insert_weather(postgres_db, CLOSED_TO)
+    insert_weather(postgres_db)
+    run_dbt(tmp_path)
+    assert fct_weather_count(postgres_db) == 1
+    assert fct_weather_row(postgres_db) == FCT_WEATHER_ROW
