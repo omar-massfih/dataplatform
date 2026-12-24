@@ -47,7 +47,7 @@ def test_any_is_forbidden(tmp_path: Path, text: str) -> None:
         "from typing import NamedTuple\n",
         "def load(value: object) -> None:\n    return\n",
         "name = 'Any'\n",
-        "from ingest.manifest import load_manifest\n",
+        "from ingestion.manifest import load_manifest\n",
     ],
 )
 def test_code_without_any_is_clean(tmp_path: Path, text: str) -> None:

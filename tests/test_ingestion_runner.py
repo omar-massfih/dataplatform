@@ -13,10 +13,10 @@ from dlt.destinations import sqlalchemy
 from moto import mock_aws
 from pyarrow.parquet import read_table
 
-from ingest.bucket import BucketError, open_bucket
-from ingest.ingest_runner.main import main
-from ingest.manifest import ManifestError
-from ingest.warehouse import WarehouseError
+from ingestion.bucket import BucketError, open_bucket
+from ingestion.ingestion_runner.main import main
+from ingestion.manifest import ManifestError
+from ingestion.warehouse import WarehouseError
 
 ROWS = [{"date": "2026-05-17", "localName": "Syttende mai"}]
 LOADED = [("2026-05-17", "Syttende mai")]
@@ -30,7 +30,7 @@ def write_manifest(tmp_path: Path, name: str, text: str) -> str:
 
 def manifest(name: str, base_url: str) -> str:
     return f"""
-apiVersion: ingest.dataplatform/v1
+apiVersion: ingestion.dataplatform/v1
 kind: RestApi
 metadata:
   name: {name}
@@ -117,7 +117,7 @@ def sqlite_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     def destination(credentials: str) -> object:
         return sqlalchemy("sqlite:///" + path.as_posix())
 
-    monkeypatch.setattr("ingest.warehouse.postgres", destination)
+    monkeypatch.setattr("ingestion.warehouse.postgres", destination)
     return path
 
 

@@ -31,9 +31,9 @@ def assert_clean(tmp_path: Path, name: str, text: str) -> None:
 @pytest.mark.parametrize(
     "text",
     [
-        'load_manifest("ingest/source_config/holidays.yaml")\n',
-        'path = ROOT / "ingest" / "source_config" / "holidays.yaml"\n',
-        'load_manifest("ingest/pipelines/holidays.yaml")\n',
+        'load_manifest("ingestion/source_config/holidays.yaml")\n',
+        'path = ROOT / "ingestion" / "source_config" / "holidays.yaml"\n',
+        'load_manifest("ingestion/pipelines/holidays.yaml")\n',
     ],
 )
 def test_config_path_in_tests_is_forbidden(tmp_path: Path, text: str) -> None:
@@ -45,7 +45,7 @@ def test_config_path_in_tests_is_forbidden(tmp_path: Path, text: str) -> None:
     [
         'path = tmp_path / "holidays.yaml"\n',
         'path = tmp_path / "missing.yaml"\n',
-        "from ingest.manifest import load_manifest\n",
+        "from ingestion.manifest import load_manifest\n",
     ],
 )
 def test_fixture_yaml_name_is_clean(tmp_path: Path, text: str) -> None:
@@ -54,7 +54,7 @@ def test_fixture_yaml_name_is_clean(tmp_path: Path, text: str) -> None:
 
 def test_non_test_file_is_ignored(tmp_path: Path) -> None:
     path = tmp_path / "manifest.py"
-    path.write_text('load_manifest("ingest/source_config/holidays.yaml")\n', encoding="utf-8")
+    path.write_text('load_manifest("ingestion/source_config/holidays.yaml")\n', encoding="utf-8")
     assert check_test_config.check_file(path, tmp_path) == []
 
 

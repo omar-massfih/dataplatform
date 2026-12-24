@@ -4,8 +4,8 @@ import boto3
 import pytest
 from moto import mock_aws
 
-from ingest.bucket import BucketError
-from ingest.raw import raw_files, read_raw_file, write_raw_file
+from ingestion.bucket import BucketError
+from ingestion.raw import raw_files, read_raw_file, write_raw_file
 
 ROWS = [
     {"date": "2026-05-17", "local_name": "Syttende mai"},

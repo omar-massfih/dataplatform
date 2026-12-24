@@ -15,7 +15,7 @@ class _Metadata(TypedDict):
 
 
 class _Manifest(TypedDict):
-    apiVersion: Literal["ingest.dataplatform/v1"]
+    apiVersion: Literal["ingestion.dataplatform/v1"]
     kind: Literal["RestApi"]
     metadata: _Metadata
     spec: RESTAPIConfig
@@ -62,7 +62,7 @@ def _is_manifest(doc: dict[str, object]) -> TypeGuard[_Manifest]:
     name = metadata.get("name") if isinstance(metadata, dict) else None
     return (
         set(doc) <= _Manifest.__required_keys__
-        and doc.get("apiVersion") == "ingest.dataplatform/v1"
+        and doc.get("apiVersion") == "ingestion.dataplatform/v1"
         and doc.get("kind") == "RestApi"
         and isinstance(metadata, dict)
         and set(metadata) <= _Metadata.__required_keys__

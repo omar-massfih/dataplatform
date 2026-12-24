@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 from pyarrow import Table
 from pyarrow.parquet import read_table, write_table
 
-from ingest.bucket import open_bucket
+from ingestion.bucket import open_bucket
 
 
 class ReadRawError(Exception):

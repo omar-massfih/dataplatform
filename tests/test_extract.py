@@ -10,9 +10,9 @@ from dlt.common.exceptions import DltException
 from moto import mock_aws
 from pyarrow.parquet import read_table
 
-from ingest.bucket import BucketError, open_bucket
-from ingest.extract import extract, extracted_files, read_extracted_file
-from ingest.manifest import load_manifest
+from ingestion.bucket import BucketError, open_bucket
+from ingestion.extract import extract, extracted_files, read_extracted_file
+from ingestion.manifest import load_manifest
 
 ROWS = [{"date": "2026-05-17", "localName": "Syttende mai"}]
 
@@ -25,7 +25,7 @@ def write_manifest(tmp_path: Path, text: str) -> str:
 
 def manifest(base_url: str) -> str:
     return f"""
-apiVersion: ingest.dataplatform/v1
+apiVersion: ingestion.dataplatform/v1
 kind: RestApi
 metadata:
   name: holidays
