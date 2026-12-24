@@ -23,9 +23,19 @@ def test_allowed_current_import(tmp_path: Path) -> None:
     findings = findings_for(
         tmp_path,
         "ingest/extract.py",
-        "from ingest.raw.reader import raw_files\n",
+        "from ingest.raw import raw_files\n",
     )
     assert findings == []
+
+
+def test_raw_can_import_bucket(tmp_path: Path) -> None:
+    findings = findings_for(tmp_path, "ingest/raw.py", "from ingest.bucket import open_bucket\n")
+    assert findings == []
+
+
+def test_raw_cannot_import_load(tmp_path: Path) -> None:
+    findings = findings_for(tmp_path, "ingest/raw.py", "from ingest.load import load\n")
+    assert [finding.message for finding in findings] == [MESSAGE]
 
 
 def test_clean_repo_passes() -> None:

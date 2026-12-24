@@ -9,6 +9,7 @@
 - Complexity is the enemy. Fight it in every change.
 - Working code is not enough. Keep the design simple.
 - Modules should be deep. Hide work behind a small interface.
+- Keep code that shares knowledge together.
 - Pull complexity downward. Make the common case easy.
 - Prefer general-purpose modules over special cases.
 - Each layer should provide a different abstraction.
