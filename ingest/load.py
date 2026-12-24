@@ -5,7 +5,7 @@ import dlt
 
 from ingest.extract import ExtractedFile, ExtractError, extracted_files, read_extracted_file
 from ingest.manifest import Source
-from ingest.warehouse import WarehouseError, read, write
+from ingest.warehouse import WarehouseError, read_dataset, write_dataset
 
 LOAD_TIMESTAMP_COLUMN = "loaded_at"
 _PIPELINE_SUFFIX = "_load"
@@ -22,7 +22,7 @@ def load(source: Source) -> None:
             raise LoadError(f"{source.name}: no extracted files")
 
         loaded_at = datetime.now(ZoneInfo("Europe/Oslo"))
-        write(f"{source.name}{_PIPELINE_SUFFIX}", source.name, _rows(files, loaded_at))
+        write_dataset(f"{source.name}{_PIPELINE_SUFFIX}", source.name, _rows(files, loaded_at))
     except ExtractError as err:
         raise LoadError(f"{source.name}: {err}") from err
     except WarehouseError as err:
@@ -31,7 +31,7 @@ def load(source: Source) -> None:
 
 def loaded_tables(source: Source) -> dict[str, list[dict]]:
     try:
-        loaded = read(f"{source.name}{_PIPELINE_SUFFIX}", source.name)
+        loaded = read_dataset(f"{source.name}{_PIPELINE_SUFFIX}", source.name)
     except WarehouseError as err:
         raise LoadError(f"{source.name}: {err}") from err
 
