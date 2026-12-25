@@ -1,0 +1,9 @@
+apiVersion: ingestion.dataplatform/v1
+kind: Filesystem
+metadata:
+  name: trips
+spec:
+  bucket_url: gs://data.urbansharing.com/oslobysykkel.no/trips/v1
+  file_glob: 202[5-6]/*.csv
+  table_name: trips
+  primary_key: [started_at, start_station_id, end_station_id]

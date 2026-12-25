@@ -2,6 +2,7 @@ from collections.abc import Callable, Iterator
 from functools import partial
 from typing import Annotated, Literal, cast
 
+import gcsfs
 import yaml
 from dlt.sources import DltResource, DltSource
 from dlt.sources.filesystem import filesystem, read_csv
@@ -121,5 +122,15 @@ def _read_rest(spec: RESTAPIConfig) -> Iterator[tuple[str, list[dict]]]:
 def _read_filesystem(
     bucket_url: str, file_glob: str, table_name: str
 ) -> Iterator[tuple[str, list[dict]]]:
-    rows = filesystem(bucket_url=bucket_url, file_glob=file_glob) | read_csv()
+    if bucket_url.startswith("gs://") or bucket_url.startswith("gcs://"):
+        rows = (
+            filesystem(
+                bucket_url=bucket_url,
+                file_glob=file_glob,
+                credentials=gcsfs.GCSFileSystem(token="anon"),
+            )
+            | read_csv()
+        )
+    else:
+        rows = filesystem(bucket_url=bucket_url, file_glob=file_glob) | read_csv()
     yield table_name, list(rows)
