@@ -22,8 +22,9 @@ def extract(source: Source) -> None:
 
 def extracted_items(source: str) -> list[dict]:
     items = []
+    bucket_url = os.environ.get(_BUCKET_URL, "").strip()
     listed_files = filesystem(
-        bucket_url=os.environ.get(_BUCKET_URL, "").strip(),
+        bucket_url=bucket_url,
         file_glob=f"{source}/*/*.parquet",
     )
     for listed_file in listed_files:
@@ -46,13 +47,12 @@ def extracted_files(source: str) -> DltResource:
 
 
 def _read_extracted_file(key: str) -> DltResource:
-    return (
-        filesystem(
-            bucket_url=os.environ.get(_BUCKET_URL, "").strip(),
-            file_glob=key,
-        )
-        | read_parquet()
+    bucket_url = os.environ.get(_BUCKET_URL, "").strip()
+    files = filesystem(
+        bucket_url=bucket_url,
+        file_glob=key,
     )
+    return files | read_parquet()
 
 
 def read_extracted_item(item: dict) -> Iterator[TDataItem]:
@@ -64,8 +64,9 @@ def read_extracted_item(item: dict) -> Iterator[TDataItem]:
 
 def write_extracted_file(source: str, table: str, rows: list[dict]) -> None:
     pipeline = _pipeline(source)
+    data = Table.from_pylist(rows)
     pipeline.run(
-        Table.from_pylist(rows),
+        data,
         table_name=table,
         write_disposition="append",
         loader_file_format="parquet",
@@ -74,8 +75,9 @@ def write_extracted_file(source: str, table: str, rows: list[dict]) -> None:
 
 
 def _pipeline(source: str) -> dlt.Pipeline:
+    destination = dlt.destinations.filesystem(warn_unsafe_layout_separators=False)
     return dlt.pipeline(
         pipeline_name=f"{source}{_PIPELINE_SUFFIX}",
-        destination=dlt.destinations.filesystem(warn_unsafe_layout_separators=False),
+        destination=destination,
         dataset_name=source,
     )

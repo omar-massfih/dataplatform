@@ -18,10 +18,11 @@ def load(source: Source) -> None:
         return
 
     loaded_at = datetime.now(ZoneInfo("Europe/Oslo"))
+    rows = _rows(source.name, loaded_at)
     write_dataset(
         f"{source.name}{_PIPELINE_SUFFIX}",
         source.name,
-        _rows(source.name, loaded_at),
+        rows,
     )
 
 
@@ -30,8 +31,10 @@ def loaded_tables(source: Source) -> dict[str, list[dict]]:
 
 
 def _rows(source: str, loaded_at: datetime) -> DltResource:
+    files = extracted_files(source)
+
     @dlt.transformer(
-        data_from=extracted_files(source),
+        data_from=files,
         name="rows",
         write_disposition="append",
         max_table_nesting=0,

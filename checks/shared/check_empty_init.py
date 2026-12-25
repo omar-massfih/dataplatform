@@ -28,7 +28,8 @@ def check_file(path: Path, root: Path) -> list[check_no_comments.Finding]:
 def check_tree(root: Path) -> list[check_no_comments.Finding]:
     findings: list[check_no_comments.Finding] = []
     for path in check_no_comments.iter_files(root):
-        findings.extend(check_file(path, root))
+        found = check_file(path, root)
+        findings.extend(found)
     return findings
 
 
@@ -43,11 +44,13 @@ def main(argv: list[str] | None = None) -> int:
         root = repo_root()
     findings = check_tree(root)
     for finding in findings:
-        print(finding.render())
+        line = finding.render()
+        print(line)
     if findings:
         return 1
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    status = main()
+    raise SystemExit(status)

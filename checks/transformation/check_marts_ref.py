@@ -29,7 +29,8 @@ def marts_sql(root: Path) -> list[Path]:
 
 
 def line_of(text: str, pattern: re.Pattern[str]) -> int:
-    for line_no, line in enumerate(text.splitlines(), start=1):
+    lines = text.splitlines()
+    for line_no, line in enumerate(lines, start=1):
         if pattern.search(line):
             return line_no
     return 1
@@ -38,7 +39,8 @@ def line_of(text: str, pattern: re.Pattern[str]) -> int:
 def ref_calls(text: str) -> list[str]:
     calls: list[str] = []
     for match in REF_CALL.finditer(text):
-        calls.append(match.group(1))
+        name = match.group(1)
+        calls.append(name)
     return calls
 
 
@@ -61,14 +63,17 @@ def check_file(path: Path, root: Path) -> list[check_no_comments.Finding]:
         return [check_no_comments.Finding(relative, 1, MESSAGE)]
     for name in refs:
         if not is_marts_ref(name):
-            return [check_no_comments.Finding(relative, line_of(text, REF_CALL), MESSAGE)]
+            line = line_of(text, REF_CALL)
+            finding = check_no_comments.Finding(relative, line, MESSAGE)
+            return [finding]
     return []
 
 
 def check_tree(root: Path) -> list[check_no_comments.Finding]:
     findings: list[check_no_comments.Finding] = []
     for path in marts_sql(root):
-        findings.extend(check_file(path, root))
+        found = check_file(path, root)
+        findings.extend(found)
     return findings
 
 
@@ -83,11 +88,13 @@ def main(argv: list[str] | None = None) -> int:
         root = repo_root()
     findings = check_tree(root)
     for item in findings:
-        print(item.render())
+        line = item.render()
+        print(line)
     if findings:
         return 1
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    status = main()
+    raise SystemExit(status)

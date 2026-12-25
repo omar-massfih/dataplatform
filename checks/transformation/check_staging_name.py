@@ -30,7 +30,8 @@ def check_tree(root: Path) -> list[check_no_comments.Finding]:
     for path in staging_sql(root):
         if STAGING_NAME.fullmatch(path.stem) is None:
             relative = check_no_comments.rel(path, root)
-            findings.append(check_no_comments.Finding(relative, 1, MESSAGE))
+            finding = check_no_comments.Finding(relative, 1, MESSAGE)
+            findings.append(finding)
     return findings
 
 
@@ -45,11 +46,13 @@ def main(argv: list[str] | None = None) -> int:
         root = repo_root()
     findings = check_tree(root)
     for item in findings:
-        print(item.render())
+        line = item.render()
+        print(line)
     if findings:
         return 1
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    status = main()
+    raise SystemExit(status)

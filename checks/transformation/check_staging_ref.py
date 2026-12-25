@@ -26,7 +26,8 @@ def staging_sql(root: Path) -> list[Path]:
 
 
 def line_of(text: str, pattern: re.Pattern[str]) -> int:
-    for line_no, line in enumerate(text.splitlines(), start=1):
+    lines = text.splitlines()
+    for line_no, line in enumerate(lines, start=1):
         if pattern.search(line):
             return line_no
     return 1
@@ -40,13 +41,16 @@ def check_file(path: Path, root: Path) -> list[check_no_comments.Finding]:
         return [check_no_comments.Finding(relative, 1, f"could not read SQL: {err}")]
     if REF_CALL.search(text) is None:
         return []
-    return [check_no_comments.Finding(relative, line_of(text, REF_CALL), MESSAGE)]
+    line = line_of(text, REF_CALL)
+    finding = check_no_comments.Finding(relative, line, MESSAGE)
+    return [finding]
 
 
 def check_tree(root: Path) -> list[check_no_comments.Finding]:
     findings: list[check_no_comments.Finding] = []
     for path in staging_sql(root):
-        findings.extend(check_file(path, root))
+        found = check_file(path, root)
+        findings.extend(found)
     return findings
 
 
@@ -61,11 +65,13 @@ def main(argv: list[str] | None = None) -> int:
         root = repo_root()
     findings = check_tree(root)
     for item in findings:
-        print(item.render())
+        line = item.render()
+        print(line)
     if findings:
         return 1
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    status = main()
+    raise SystemExit(status)

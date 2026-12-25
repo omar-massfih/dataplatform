@@ -69,9 +69,11 @@ class DefinitionVisitor(ast.NodeVisitor):
 
     def add(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
         method = self.class_depth > 0
-        if is_ignored(node.name, method, is_fixture(node)):
+        fixture = is_fixture(node)
+        if is_ignored(node.name, method, fixture):
             return
-        self.definitions.append(Definition(self.path, node.lineno, node.name, method))
+        definition = Definition(self.path, node.lineno, node.name, method)
+        self.definitions.append(definition)
 
 
 class UseVisitor(ast.NodeVisitor):
@@ -92,7 +94,9 @@ class UseVisitor(ast.NodeVisitor):
 def parse_python(path: Path, root: Path) -> ast.AST | check_no_comments.Finding:
     relative = check_no_comments.rel(path, root)
     try:
-        return ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        text = path.read_text(encoding="utf-8")
+        filename = str(path)
+        return ast.parse(text, filename=filename)
     except (SyntaxError, UnicodeDecodeError) as err:
         return check_no_comments.Finding(relative, 1, f"could not parse Python: {err}")
 
@@ -132,7 +136,8 @@ def check_tree(root: Path) -> list[check_no_comments.Finding]:
             message = METHOD_MESSAGE
         else:
             message = FUNCTION_MESSAGE
-        findings.append(check_no_comments.Finding(definition.path, definition.line, message))
+        finding = check_no_comments.Finding(definition.path, definition.line, message)
+        findings.append(finding)
 
     return findings
 
@@ -148,11 +153,13 @@ def main(argv: list[str] | None = None) -> int:
         root = repo_root()
     findings = check_tree(root)
     for finding in findings:
-        print(finding.render())
+        line = finding.render()
+        print(line)
     if findings:
         return 1
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    status = main()
+    raise SystemExit(status)

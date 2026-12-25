@@ -19,7 +19,8 @@ class ImportAliasVisitor(ast.NodeVisitor):
         self.findings: list[check_no_comments.Finding] = []
 
     def add(self, node: ast.Import | ast.ImportFrom) -> None:
-        self.findings.append(check_no_comments.Finding(self.path, node.lineno, MESSAGE))
+        finding = check_no_comments.Finding(self.path, node.lineno, MESSAGE)
+        self.findings.append(finding)
 
     def visit_Import(self, node: ast.Import) -> None:
         for alias in node.names:
@@ -39,7 +40,9 @@ class ImportAliasVisitor(ast.NodeVisitor):
 def check_python(path: Path, root: Path) -> list[check_no_comments.Finding]:
     relative = check_no_comments.rel(path, root)
     try:
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        text = path.read_text(encoding="utf-8")
+        filename = str(path)
+        tree = ast.parse(text, filename=filename)
     except (SyntaxError, UnicodeDecodeError) as err:
         return [check_no_comments.Finding(relative, 1, f"could not parse Python: {err}")]
     visitor = ImportAliasVisitor(relative)
@@ -56,7 +59,8 @@ def check_file(path: Path, root: Path) -> list[check_no_comments.Finding]:
 def check_tree(root: Path) -> list[check_no_comments.Finding]:
     findings: list[check_no_comments.Finding] = []
     for path in check_no_comments.iter_files(root):
-        findings.extend(check_file(path, root))
+        found = check_file(path, root)
+        findings.extend(found)
     return findings
 
 
@@ -71,11 +75,13 @@ def main(argv: list[str] | None = None) -> int:
         root = repo_root()
     findings = check_tree(root)
     for finding in findings:
-        print(finding.render())
+        line = finding.render()
+        print(line)
     if findings:
         return 1
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    status = main()
+    raise SystemExit(status)

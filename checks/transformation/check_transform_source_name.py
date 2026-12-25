@@ -22,7 +22,8 @@ def check_tree(root: Path) -> list[check_no_comments.Finding]:
     if not path.is_file():
         return [check_no_comments.Finding(relative, 1, MESSAGE)]
     try:
-        loaded = yaml.safe_load(path.read_text(encoding="utf-8"))
+        text = path.read_text(encoding="utf-8")
+        loaded = yaml.safe_load(text)
     except (OSError, UnicodeDecodeError, yaml.YAMLError) as err:
         return [check_no_comments.Finding(relative, 1, f"could not read sources: {err}")]
     if not isinstance(loaded, dict):
@@ -33,14 +34,17 @@ def check_tree(root: Path) -> list[check_no_comments.Finding]:
     findings: list[check_no_comments.Finding] = []
     for source in sources:
         if not isinstance(source, dict):
-            findings.append(check_no_comments.Finding(relative, 1, MESSAGE))
+            finding = check_no_comments.Finding(relative, 1, MESSAGE)
+            findings.append(finding)
             continue
         name = source.get("name")
         schema = source.get("schema")
         if not isinstance(name, str) or not name.endswith("_transform"):
-            findings.append(check_no_comments.Finding(relative, 1, MESSAGE))
+            finding = check_no_comments.Finding(relative, 1, MESSAGE)
+            findings.append(finding)
         if not isinstance(schema, str) or schema != name:
-            findings.append(check_no_comments.Finding(relative, 1, MESSAGE))
+            finding = check_no_comments.Finding(relative, 1, MESSAGE)
+            findings.append(finding)
     return findings
 
 
@@ -55,11 +59,13 @@ def main(argv: list[str] | None = None) -> int:
         root = repo_root()
     findings = check_tree(root)
     for item in findings:
-        print(item.render())
+        line = item.render()
+        print(line)
     if findings:
         return 1
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    status = main()
+    raise SystemExit(status)

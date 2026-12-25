@@ -57,7 +57,9 @@ class HolidaysHandler(BaseHTTPRequestHandler):
         body = b'[{"date":"2026-05-17","localName":"Syttende mai"}]'
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(body)))
+        length = len(body)
+        content_length = str(length)
+        self.send_header("Content-Length", content_length)
         self.end_headers()
         self.wfile.write(body)
 
@@ -99,7 +101,9 @@ def extracted_rows(item: dict) -> list[dict]:
 
 
 def test_extracts_records_as_parquet(tmp_path: Path, holidays_api: str, s3_bucket: None) -> None:
-    source = load_manifest(write_manifest(tmp_path, manifest(holidays_api)))
+    text = manifest(holidays_api)
+    path = write_manifest(tmp_path, text)
+    source = load_manifest(path)
     extract(source)
     files = listed_files(source)
     assert len(files) == 2
@@ -110,7 +114,9 @@ def test_extracts_records_as_parquet(tmp_path: Path, holidays_api: str, s3_bucke
 def test_second_extract_appends_new_files(
     tmp_path: Path, holidays_api: str, s3_bucket: None
 ) -> None:
-    source = load_manifest(write_manifest(tmp_path, manifest(holidays_api)))
+    text = manifest(holidays_api)
+    path = write_manifest(tmp_path, text)
+    source = load_manifest(path)
     extract(source)
     first = []
     for file in listed_files(source):
@@ -125,7 +131,9 @@ def test_second_extract_appends_new_files(
 
 
 def test_fetch_failure_is_a_dlt_error(tmp_path: Path, missing_api: str, s3_bucket: None) -> None:
-    source = load_manifest(write_manifest(tmp_path, manifest(missing_api)))
+    text = manifest(missing_api)
+    path = write_manifest(tmp_path, text)
+    source = load_manifest(path)
     with pytest.raises(DltException):
         extract(source)
     assert listed_files(source) == []
@@ -135,6 +143,8 @@ def test_missing_bucket_url_is_a_dlt_error(
     tmp_path: Path, holidays_api: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("DESTINATION__FILESYSTEM__BUCKET_URL", raising=False)
-    source = load_manifest(write_manifest(tmp_path, manifest(holidays_api)))
+    text = manifest(holidays_api)
+    path = write_manifest(tmp_path, text)
+    source = load_manifest(path)
     with pytest.raises(DltException):
         extract(source)

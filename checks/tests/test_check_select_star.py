@@ -29,7 +29,8 @@ from {{ source('holidays_transform', 'public_holidays') }}
 where valid_to is null
 """,
     )
-    assert messages(check_select_star.check_tree(tmp_path)) == [check_select_star.MESSAGE]
+    findings = check_select_star.check_tree(tmp_path)
+    assert messages(findings) == [check_select_star.MESSAGE]
 
 
 def test_marts_select_star_is_forbidden(tmp_path: Path) -> None:
@@ -41,7 +42,8 @@ select *
 from {{ ref('stg_holidays__public_holidays') }}
 """,
     )
-    assert messages(check_select_star.check_tree(tmp_path)) == [check_select_star.MESSAGE]
+    findings = check_select_star.check_tree(tmp_path)
+    assert messages(findings) == [check_select_star.MESSAGE]
 
 
 def test_table_star_is_forbidden(tmp_path: Path) -> None:
@@ -55,7 +57,8 @@ from {{ source('holidays_transform', 'public_holidays') }} as holidays
 where valid_to is null
 """,
     )
-    assert messages(check_select_star.check_tree(tmp_path)) == [check_select_star.MESSAGE]
+    findings = check_select_star.check_tree(tmp_path)
+    assert messages(findings) == [check_select_star.MESSAGE]
 
 
 def test_count_star_is_clean(tmp_path: Path) -> None:

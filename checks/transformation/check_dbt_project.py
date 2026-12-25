@@ -34,13 +34,15 @@ def check_tree(root: Path) -> list[check_no_comments.Finding]:
     if not path.is_file():
         return [check_no_comments.Finding(relative, 1, MESSAGE)]
     try:
-        loaded = yaml.safe_load(path.read_text(encoding="utf-8"))
+        text = path.read_text(encoding="utf-8")
+        loaded = yaml.safe_load(text)
     except (OSError, UnicodeDecodeError, yaml.YAMLError) as err:
         return [check_no_comments.Finding(relative, 1, f"could not read project: {err}")]
     if not isinstance(loaded, dict):
         return [check_no_comments.Finding(relative, 1, MESSAGE)]
-    staging = project_layer(loaded.get("models"), "staging")
-    marts = project_layer(loaded.get("models"), "marts")
+    models = loaded.get("models")
+    staging = project_layer(models, "staging")
+    marts = project_layer(models, "marts")
     if staging is None or marts is None:
         return [check_no_comments.Finding(relative, 1, MESSAGE)]
     if staging.get("+materialized") != "view" or staging.get("+schema") != "staging":
@@ -61,11 +63,13 @@ def main(argv: list[str] | None = None) -> int:
         root = repo_root()
     findings = check_tree(root)
     for item in findings:
-        print(item.render())
+        line = item.render()
+        print(line)
     if findings:
         return 1
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    status = main()
+    raise SystemExit(status)
