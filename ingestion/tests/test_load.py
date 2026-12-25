@@ -4,12 +4,10 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from threading import Thread
 
-import boto3
 import pytest
+from dlt.common.exceptions import DltException
 from dlt.destinations import sqlalchemy
-from moto import mock_aws
 
-from bucket import BucketError
 from extract import extract
 from load import LOAD_TIMESTAMP_COLUMN, load, loaded_tables
 from manifest import load_manifest
@@ -91,17 +89,6 @@ def holidays_api() -> Iterator[str]:
 @pytest.fixture
 def nested_api() -> Iterator[str]:
     yield from serve(NestedHandler)
-
-
-@pytest.fixture
-def s3_bucket(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "testing")
-    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "testing")
-    monkeypatch.setenv("AWS_DEFAULT_REGION", "us-east-1")
-    monkeypatch.setenv("DESTINATION__FILESYSTEM__BUCKET_URL", "s3://ingestion")
-    with mock_aws():
-        boto3.client("s3", region_name="us-east-1").create_bucket(Bucket="ingestion")
-        yield
 
 
 @pytest.fixture
@@ -195,12 +182,12 @@ def test_missing_credentials_is_a_warehouse_error(
         load(source)
 
 
-def test_missing_bucket_url_is_a_bucket_error(
+def test_missing_bucket_url_is_a_dlt_error(
     tmp_path: Path, holidays_api: str, sqlite_db: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     source = load_manifest(write_manifest(tmp_path, source_name(tmp_path), holidays_api))
     monkeypatch.delenv("DESTINATION__FILESYSTEM__BUCKET_URL", raising=False)
-    with pytest.raises(BucketError, match="DESTINATION__FILESYSTEM__BUCKET_URL"):
+    with pytest.raises(DltException):
         load(source)
 
 

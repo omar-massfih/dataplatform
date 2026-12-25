@@ -38,16 +38,30 @@ def run_check(path: Path, root: Path) -> int:
     return module.main([str(root)])
 
 
+def check_paths(root: Path) -> list[Path]:
+    paths: list[Path] = []
+    for directory in check_dirs(root):
+        paths.extend(check_files(directory))
+    return paths
+
+
 def main(argv: list[str] | None = None) -> int:
-    args = sys.argv[1:] if argv is None else argv
-    root = Path(args[0]).resolve() if args else repo_root()
+    if argv is None:
+        args = sys.argv[1:]
+    else:
+        args = argv
+    if args:
+        root = Path(args[0]).resolve()
+    else:
+        root = repo_root()
     add_paths(root)
     failed = False
-    for directory in check_dirs(root):
-        for path in check_files(directory):
-            if run_check(path, root) != 0:
-                failed = True
-    return 1 if failed else 0
+    for path in check_paths(root):
+        if run_check(path, root) != 0:
+            failed = True
+    if failed:
+        return 1
+    return 0
 
 
 if __name__ == "__main__":

@@ -1,4 +1,5 @@
 import dlt
+from dlt.sources import DltResource
 
 from load import LOAD_TIMESTAMP_COLUMN, loaded_tables
 from manifest import Source
@@ -18,8 +19,8 @@ def transform(source: Source) -> None:
     write_dataset(name, name, _resources(source, loaded))
 
 
-def _resources(source: Source, loaded: dict[str, list[dict]]) -> list[object]:
-    resources: list[object] = []
+def _resources(source: Source, loaded: dict[str, list[dict]]) -> list[DltResource]:
+    resources: list[DltResource] = []
 
     for name, rows in loaded.items():
         primary_key = source.key(name)
@@ -40,7 +41,7 @@ def _current_rows(rows: list[dict], primary_key: list[str]) -> list[dict]:
     return list(latest.values())
 
 
-def _resource(name: str, rows: list[dict], primary_key: list[str]) -> object:
+def _resource(name: str, rows: list[dict], primary_key: list[str]) -> DltResource:
     @dlt.resource(
         name=f"{name}_loaded",
         incremental=dlt.sources.incremental(LOAD_TIMESTAMP_COLUMN, range_start="open"),
