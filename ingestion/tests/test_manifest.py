@@ -6,6 +6,7 @@ from threading import Thread
 import pytest
 import yaml
 from dlt.common.exceptions import DltException
+from pydantic import ValidationError
 
 from manifest import ManifestError, load_manifest
 
@@ -64,9 +65,9 @@ def test_invalid_yaml_is_a_yaml_error(tmp_path: Path) -> None:
         load_manifest(path)
 
 
-def test_non_mapping_is_a_manifest_error(tmp_path: Path) -> None:
+def test_non_mapping_is_a_validation_error(tmp_path: Path) -> None:
     path = write_manifest(tmp_path, "- holidays\n")
-    with pytest.raises(ManifestError):
+    with pytest.raises(ValidationError):
         load_manifest(path)
 
 
@@ -86,8 +87,8 @@ def test_non_mapping_is_a_manifest_error(tmp_path: Path) -> None:
         ),
     ],
 )
-def test_missing_required_fields_are_manifest_errors(tmp_path: Path, text: str) -> None:
-    with pytest.raises(ManifestError):
+def test_missing_required_fields_are_validation_errors(tmp_path: Path, text: str) -> None:
+    with pytest.raises(ValidationError):
         load_manifest(write_manifest(tmp_path, text))
 
 
@@ -117,8 +118,8 @@ def test_invalid_spec_is_a_dlt_error(tmp_path: Path, text: str) -> None:
         VALID + "schedule: '0 5 * * *'\n",
     ],
 )
-def test_unknown_keys_are_manifest_errors(tmp_path: Path, text: str) -> None:
-    with pytest.raises(ManifestError):
+def test_unknown_keys_are_validation_errors(tmp_path: Path, text: str) -> None:
+    with pytest.raises(ValidationError):
         load_manifest(write_manifest(tmp_path, text))
 
 
@@ -149,8 +150,8 @@ def test_dlt_resource_hints_in_spec_are_accepted(tmp_path: Path) -> None:
         ),
     ],
 )
-def test_invalid_field_values_are_manifest_errors(tmp_path: Path, text: str) -> None:
-    with pytest.raises(ManifestError):
+def test_invalid_field_values_are_validation_errors(tmp_path: Path, text: str) -> None:
+    with pytest.raises(ValidationError):
         load_manifest(write_manifest(tmp_path, text))
 
 
@@ -277,20 +278,20 @@ def test_load_filesystem_manifest_returns_a_source(tmp_path: Path) -> None:
         filesystem_manifest("file:///trips") + "  reader: csv\n",
     ],
 )
-def test_invalid_filesystem_spec_is_a_manifest_error(tmp_path: Path, text: str) -> None:
-    with pytest.raises(ManifestError):
+def test_invalid_filesystem_spec_is_a_validation_error(tmp_path: Path, text: str) -> None:
+    with pytest.raises(ValidationError):
         load_manifest(write_manifest(tmp_path, text))
 
 
-def test_missing_filesystem_bucket_url_is_a_manifest_error(tmp_path: Path) -> None:
+def test_missing_filesystem_bucket_url_is_a_validation_error(tmp_path: Path) -> None:
     text = filesystem_manifest("file:///trips").replace("  bucket_url: file:///trips\n", "")
-    with pytest.raises(ManifestError):
+    with pytest.raises(ValidationError):
         load_manifest(write_manifest(tmp_path, text))
 
 
-def test_missing_filesystem_file_glob_is_a_manifest_error(tmp_path: Path) -> None:
+def test_missing_filesystem_file_glob_is_a_validation_error(tmp_path: Path) -> None:
     text = filesystem_manifest("file:///trips").replace("  file_glob: 202[5-6]/*.csv\n", "")
-    with pytest.raises(ManifestError):
+    with pytest.raises(ValidationError):
         load_manifest(write_manifest(tmp_path, text))
 
 

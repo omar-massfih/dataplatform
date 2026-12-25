@@ -8,6 +8,7 @@ dependencies = [
     "dlt[filesystem,postgres]>=1.34.0",
     "pandas>=3.1.2",
     "pyarrow>=27.0.0",
+    "pydantic>=2.14.4",
     "pyyaml>=6.0.5",
 ]
 

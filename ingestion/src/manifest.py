@@ -1,29 +1,58 @@
 from collections.abc import Callable, Iterator
 from functools import partial
-from typing import TypedDict, cast
+from typing import Annotated, Literal, cast
 
 import yaml
 from dlt.sources import DltResource, DltSource
 from dlt.sources.filesystem import filesystem, read_csv
 from dlt.sources.rest_api import rest_api_source
 from dlt.sources.rest_api.typing import RESTAPIConfig
-
-_FILESYSTEM_KEYS = {"bucket_url", "file_glob", "table_name", "primary_key"}
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
 
 class ManifestError(Exception):
     pass
 
 
-class _Metadata(TypedDict):
+class _Metadata(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+        str_strip_whitespace=True,
+        str_min_length=1,
+    )
     name: str
 
 
-class _FilesystemSpec(TypedDict):
+class _FilesystemSpec(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+        str_strip_whitespace=True,
+        str_min_length=1,
+    )
     bucket_url: str
     file_glob: str
     table_name: str
-    primary_key: object
+    primary_key: list[str] = Field(min_length=1)
+
+
+class _RestManifest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    apiVersion: Literal["ingestion.dataplatform/v1"]
+    kind: Literal["RestApi"]
+    metadata: _Metadata
+    spec: dict[str, object]
+
+
+class _FilesystemManifest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    apiVersion: Literal["ingestion.dataplatform/v1"]
+    kind: Literal["Filesystem"]
+    metadata: _Metadata
+    spec: _FilesystemSpec
+
+
+_Manifest = Annotated[_RestManifest | _FilesystemManifest, Field(discriminator="kind")]
+_MANIFEST = TypeAdapter(_Manifest)
 
 
 class Source:
@@ -47,68 +76,18 @@ class Source:
 def load_manifest(path: str) -> Source:
     with open(path, encoding="utf-8") as handle:
         doc = yaml.safe_load(handle)
-    return _parse(doc, path)
-
-
-def _parse(doc: object, path: str) -> Source:
-    if not isinstance(doc, dict):
-        raise ManifestError(f"{path}: expected a mapping, got {type(doc).__name__}")
-    if _is_envelope(doc, "RestApi"):
-        name = doc["metadata"]["name"]
-        spec = doc["spec"]
+    manifest = _MANIFEST.validate_python(doc)
+    if isinstance(manifest, _RestManifest):
+        name = manifest.metadata.name
+        spec = cast(RESTAPIConfig, manifest.spec)
         source = rest_api_source(spec)
         return Source(name, _rest_keys(source, name), partial(_read_rest, spec))
-    if _is_envelope(doc, "Filesystem"):
-        name = doc["metadata"]["name"]
-        spec = _filesystem_spec(doc["spec"], path)
-        table_name = spec["table_name"]
-        return Source(
-            name,
-            {table_name: _as_key(spec["primary_key"], name)},
-            partial(_read_filesystem, spec["bucket_url"], spec["file_glob"], table_name),
-        )
-    raise ManifestError(f"{path}: invalid manifest")
-
-
-def _is_envelope(doc: dict[str, object], kind: str) -> bool:
-    metadata = doc.get("metadata")
-    spec = doc.get("spec")
-    if isinstance(metadata, dict):
-        name = metadata.get("name")
-    else:
-        name = None
-    return (
-        set(doc) <= {"apiVersion", "kind", "metadata", "spec"}
-        and doc.get("apiVersion") == "ingestion.dataplatform/v1"
-        and doc.get("kind") == kind
-        and isinstance(metadata, dict)
-        and set(metadata) <= _Metadata.__required_keys__
-        and isinstance(name, str)
-        and bool(name.strip())
-        and isinstance(spec, dict)
+    spec = manifest.spec
+    return Source(
+        name=manifest.metadata.name,
+        keys={spec.table_name: spec.primary_key},
+        read=partial(_read_filesystem, spec.bucket_url, spec.file_glob, spec.table_name),
     )
-
-
-def _filesystem_spec(spec: object, path: str) -> _FilesystemSpec:
-    if not isinstance(spec, dict):
-        raise ManifestError(f"{path}: invalid manifest")
-    if set(spec) != _FILESYSTEM_KEYS:
-        raise ManifestError(f"{path}: invalid manifest")
-    bucket_url = spec["bucket_url"]
-    file_glob = spec["file_glob"]
-    table_name = spec["table_name"]
-    if not isinstance(bucket_url, str) or not bucket_url.strip():
-        raise ManifestError(f"{path}: invalid manifest")
-    if not isinstance(file_glob, str) or not file_glob.strip():
-        raise ManifestError(f"{path}: invalid manifest")
-    if not isinstance(table_name, str) or not table_name.strip():
-        raise ManifestError(f"{path}: invalid manifest")
-    return {
-        "bucket_url": bucket_url,
-        "file_glob": file_glob,
-        "table_name": table_name,
-        "primary_key": spec["primary_key"],
-    }
 
 
 def _rest_keys(source: DltSource, name: str) -> dict[str, list[str]]:
@@ -144,11 +123,3 @@ def _read_filesystem(
 ) -> Iterator[tuple[str, list[dict]]]:
     rows = filesystem(bucket_url=bucket_url, file_glob=file_glob) | read_csv()
     yield table_name, list(rows)
-
-
-def _as_key(value: object, name: str) -> list[str]:
-    if isinstance(value, str) and value:
-        return [value]
-    if isinstance(value, list) and value and all(isinstance(item, str) and item for item in value):
-        return list(value)
-    raise ManifestError(f"{name}: expected a primary key")
