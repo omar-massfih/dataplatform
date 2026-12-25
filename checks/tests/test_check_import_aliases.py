@@ -31,7 +31,7 @@ def assert_clean(tmp_path: Path, name: str, text: str) -> None:
     [
         "import ingestion.manifest as manifest\n",
         "from ingestion.manifest import load_manifest as read_manifest\n",
-        "from ingestion.bucket import open_bucket as open\n",
+        "from ingestion.extract import extract as run_extract\n",
         "from .manifest import load_manifest as read_manifest\n",
     ],
 )
@@ -45,7 +45,7 @@ def test_import_alias_is_forbidden(tmp_path: Path, text: str) -> None:
         "from __future__ import annotations\n",
         "from ingestion.manifest import ManifestError, Source, load_manifest\n",
         "import ingestion.manifest\n",
-        "from ingestion.bucket import open_bucket\n",
+        "from ingestion.extract import extract\n",
         "from .manifest import load_manifest\n",
         "from ingestion.manifest import *\n",
     ],

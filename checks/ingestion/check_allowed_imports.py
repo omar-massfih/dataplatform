@@ -16,7 +16,6 @@ ALLOWED = {
     "extract": frozenset({"manifest"}),
     "manifest": frozenset(),
     "warehouse": frozenset(),
-    "bucket": frozenset(),
 }
 
 
