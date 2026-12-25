@@ -8,10 +8,11 @@ from threading import Thread
 import pytest
 from dlt.common.exceptions import DltException
 from dlt.destinations import sqlalchemy
+from pydantic import ValidationError
 
 from extract import extracted_items, read_extracted_item
 from main import main
-from manifest import ManifestError, Source, load_manifest
+from manifest import Source, load_manifest
 from warehouse import WarehouseError
 
 ROWS = [{"date": "2026-05-17", "local_name": "Syttende mai"}]
@@ -195,12 +196,12 @@ def test_main_missing_file_is_an_os_error(tmp_path: Path, monkeypatch: pytest.Mo
         main()
 
 
-def test_main_invalid_manifest_is_a_manifest_error(
+def test_main_invalid_manifest_is_a_validation_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     path = write_manifest(tmp_path, "holidays.yaml", "kind: RestApi\n")
     set_argv(monkeypatch, path)
-    with pytest.raises(ManifestError):
+    with pytest.raises(ValidationError):
         main()
 
 
