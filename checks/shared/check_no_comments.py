@@ -349,7 +349,10 @@ def check_sql(path: Path, root: Path, text: str) -> list[Finding]:
     length = len(text)
     while index < length:
         char = text[index]
-        nxt = text[index + 1] if index + 1 < length else ""
+        if index + 1 < length:
+            nxt = text[index + 1]
+        else:
+            nxt = ""
         if char == "\n":
             line_no += 1
             index += 1
@@ -420,7 +423,10 @@ def check_json(path: Path, root: Path, text: str) -> list[Finding]:
     length = len(text)
     while index < length:
         char = text[index]
-        nxt = text[index + 1] if index + 1 < length else ""
+        if index + 1 < length:
+            nxt = text[index + 1]
+        else:
+            nxt = ""
         if char == "\n":
             line_no += 1
             index += 1
@@ -494,7 +500,9 @@ def classify(path: Path) -> str | None:
     if suffix in HASH_SUFFIXES or name.endswith(".env.example"):
         return "hash"
     if name in HASH_NAMES or name.startswith(".env"):
-        return "gitignore" if name in {".gitignore", ".dockerignore"} else "hash"
+        if name in {".gitignore", ".dockerignore"}:
+            return "gitignore"
+        return "hash"
     if name in DOCKER_NAMES or name.startswith("Dockerfile"):
         return "docker"
     if name in MAKE_NAMES:
@@ -546,12 +554,20 @@ def check_tree(root: Path) -> list[Finding]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = sys.argv[1:] if argv is None else argv
-    root = Path(args[0]).resolve() if args else repo_root()
+    if argv is None:
+        args = sys.argv[1:]
+    else:
+        args = argv
+    if args:
+        root = Path(args[0]).resolve()
+    else:
+        root = repo_root()
     findings = check_tree(root)
     for finding in findings:
         print(finding.render())
-    return 1 if findings else 0
+    if findings:
+        return 1
+    return 0
 
 
 if __name__ == "__main__":

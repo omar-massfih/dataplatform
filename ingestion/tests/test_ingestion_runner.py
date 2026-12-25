@@ -2,23 +2,19 @@ import sqlite3
 import sys
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, HTTPServer
-from io import BytesIO
 from pathlib import Path
 from threading import Thread
 
-import boto3
 import pytest
 from dlt.common.exceptions import DltException
 from dlt.destinations import sqlalchemy
-from moto import mock_aws
-from pyarrow.parquet import read_table
 
-from bucket import BucketError, open_bucket
+from extract import extracted_items, read_extracted_item
 from main import main
-from manifest import ManifestError
+from manifest import ManifestError, Source, load_manifest
 from warehouse import WarehouseError
 
-ROWS = [{"date": "2026-05-17", "localName": "Syttende mai"}]
+ROWS = [{"date": "2026-05-17", "local_name": "Syttende mai"}]
 LOADED = [("2026-05-17", "Syttende mai")]
 
 
@@ -96,17 +92,6 @@ def missing_api() -> Iterator[str]:
 
 
 @pytest.fixture
-def s3_bucket(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "testing")
-    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "testing")
-    monkeypatch.setenv("AWS_DEFAULT_REGION", "us-east-1")
-    monkeypatch.setenv("DESTINATION__FILESYSTEM__BUCKET_URL", "s3://ingestion")
-    with mock_aws():
-        boto3.client("s3", region_name="us-east-1").create_bucket(Bucket="ingestion")
-        yield
-
-
-@pytest.fixture
 def sqlite_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     path = tmp_path / "warehouse.db"
     monkeypatch.setenv(
@@ -125,9 +110,18 @@ def source_name(tmp_path: Path, prefix: str) -> str:
     return f"{prefix}_{tmp_path.name.replace('-', '_')}"
 
 
-def read_rows(key: str) -> list[dict]:
-    table = read_table(BytesIO(open_bucket().read(key)))
-    return table.to_pylist()
+def listed_files(source: Source) -> list[dict]:
+    files = []
+    for item in extracted_items(source.name):
+        files.append(item)
+    return files
+
+
+def extracted_rows(item: dict) -> list[dict]:
+    rows = []
+    for row in read_extracted_item(item):
+        rows.append(row.data)
+    return rows
 
 
 def loaded_rows(path: Path, dataset: str) -> list[tuple[str, str]]:
@@ -153,9 +147,10 @@ def test_main_extracts_loads_and_transforms_one_manifest(
     path = write_manifest(tmp_path, "holidays.yaml", manifest(name, holidays_api))
     set_argv(monkeypatch, path)
     main()
-    keys = open_bucket().glob(f"{name}/public_holidays/*/*.parquet")
-    assert len(keys) == 1
-    assert read_rows(keys[0]) == ROWS
+    source = load_manifest(path)
+    files = listed_files(source)
+    assert len(files) == 1
+    assert extracted_rows(files[0]) == ROWS
     assert loaded_rows(sqlite_db, name) == LOADED
     assert loaded_rows(sqlite_db, f"{name}_transform") == LOADED
 
@@ -173,12 +168,14 @@ def test_main_extracts_loads_and_transforms_several_manifests(
     second = write_manifest(tmp_path, "weather.yaml", manifest(weather, holidays_api))
     set_argv(monkeypatch, first, second)
     main()
-    holidays_keys = open_bucket().glob(f"{holidays}/public_holidays/*/*.parquet")
-    weather_keys = open_bucket().glob(f"{weather}/public_holidays/*/*.parquet")
-    assert len(holidays_keys) == 1
-    assert len(weather_keys) == 1
-    assert read_rows(holidays_keys[0]) == ROWS
-    assert read_rows(weather_keys[0]) == ROWS
+    holidays_source = load_manifest(first)
+    weather_source = load_manifest(second)
+    holidays_files = listed_files(holidays_source)
+    weather_files = listed_files(weather_source)
+    assert len(holidays_files) == 1
+    assert len(weather_files) == 1
+    assert extracted_rows(holidays_files[0]) == ROWS
+    assert extracted_rows(weather_files[0]) == ROWS
     assert loaded_rows(sqlite_db, holidays) == LOADED
     assert loaded_rows(sqlite_db, weather) == LOADED
     assert loaded_rows(sqlite_db, f"{holidays}_transform") == LOADED
@@ -215,17 +212,17 @@ def test_main_fetch_failure_is_a_dlt_error(
     set_argv(monkeypatch, path)
     with pytest.raises(DltException):
         main()
-    assert open_bucket().glob(f"{name}/public_holidays/*/*.parquet") == []
+    assert listed_files(load_manifest(path)) == []
 
 
-def test_main_missing_bucket_url_is_a_bucket_error(
+def test_main_missing_bucket_url_is_a_dlt_error(
     tmp_path: Path, holidays_api: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("DESTINATION__FILESYSTEM__BUCKET_URL", raising=False)
     name = source_name(tmp_path, "holidays")
     path = write_manifest(tmp_path, "holidays.yaml", manifest(name, holidays_api))
     set_argv(monkeypatch, path)
-    with pytest.raises(BucketError, match="DESTINATION__FILESYSTEM__BUCKET_URL"):
+    with pytest.raises(DltException):
         main()
 
 
@@ -241,6 +238,7 @@ def test_main_missing_credentials_is_a_warehouse_error(
     set_argv(monkeypatch, path)
     with pytest.raises(WarehouseError, match="DESTINATION__POSTGRES__CREDENTIALS"):
         main()
-    keys = open_bucket().glob(f"{name}/public_holidays/*/*.parquet")
-    assert len(keys) == 1
-    assert read_rows(keys[0]) == ROWS
+    source = load_manifest(path)
+    files = listed_files(source)
+    assert len(files) == 1
+    assert extracted_rows(files[0]) == ROWS

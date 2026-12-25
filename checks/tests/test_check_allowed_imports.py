@@ -25,19 +25,21 @@ def test_forbidden_extract_import_of_load(tmp_path: Path) -> None:
 def test_allowed_current_import(tmp_path: Path) -> None:
     findings = findings_for(
         tmp_path,
-        "ingestion/src/extract.py",
-        "from raw import raw_files\n",
+        "ingestion/src/load.py",
+        "from extract import extracted_items\n",
     )
     assert findings == []
 
 
-def test_raw_can_import_bucket(tmp_path: Path) -> None:
-    findings = findings_for(tmp_path, "ingestion/src/raw.py", "from bucket import open_bucket\n")
+def test_extract_can_import_manifest(tmp_path: Path) -> None:
+    findings = findings_for(tmp_path, "ingestion/src/extract.py", "from manifest import Source\n")
     assert findings == []
 
 
-def test_raw_cannot_import_load(tmp_path: Path) -> None:
-    findings = findings_for(tmp_path, "ingestion/src/raw.py", "from load import load\n")
+def test_extract_cannot_import_warehouse(tmp_path: Path) -> None:
+    findings = findings_for(
+        tmp_path, "ingestion/src/extract.py", "from warehouse import write_dataset\n"
+    )
     messages = []
     for finding in findings:
         messages.append(finding.message)

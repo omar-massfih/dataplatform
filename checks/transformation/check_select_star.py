@@ -15,15 +15,20 @@ def repo_root() -> Path:
     return Path(__file__).resolve().parents[2]
 
 
+def sql_files(directory: Path) -> list[Path]:
+    files: list[Path] = []
+    if not directory.is_dir():
+        return files
+    for path in check_no_comments.iter_files(directory):
+        if path.suffix.lower() == ".sql":
+            files.append(path)
+    return files
+
+
 def model_sql(root: Path) -> list[Path]:
     files: list[Path] = []
     for layer in ("staging", "marts"):
-        directory = root / "transformation" / "models" / layer
-        if not directory.is_dir():
-            continue
-        for path in check_no_comments.iter_files(directory):
-            if path.suffix.lower() == ".sql":
-                files.append(path)
+        files.extend(sql_files(root / "transformation" / "models" / layer))
     return files
 
 
@@ -57,12 +62,20 @@ def check_tree(root: Path) -> list[check_no_comments.Finding]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = sys.argv[1:] if argv is None else argv
-    root = Path(args[0]).resolve() if args else repo_root()
+    if argv is None:
+        args = sys.argv[1:]
+    else:
+        args = argv
+    if args:
+        root = Path(args[0]).resolve()
+    else:
+        root = repo_root()
     findings = check_tree(root)
     for item in findings:
         print(item.render())
-    return 1 if findings else 0
+    if findings:
+        return 1
+    return 0
 
 
 if __name__ == "__main__":

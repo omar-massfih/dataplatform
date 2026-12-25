@@ -137,7 +137,7 @@ def test_dlt_resource_hints_in_spec_are_accepted(tmp_path: Path) -> None:
     "text",
     [
         VALID.replace("apiVersion: ingestion.dataplatform/v1", "apiVersion: v1"),
-        VALID.replace("kind: RestApi", "kind: Filesystem"),
+        VALID.replace("kind: RestApi", "kind: Sql"),
         VALID.replace("name: holidays", "name: ''"),
         VALID.replace("name: holidays", "name: 1"),
         VALID.replace(
@@ -239,3 +239,101 @@ def test_records_fetch_failure_is_a_dlt_error(tmp_path: Path, missing_api: str) 
     source = load_manifest(write_manifest(tmp_path, text))
     with pytest.raises(DltException):
         list(source.records())
+
+
+def filesystem_manifest(bucket_url: str) -> str:
+    return f"""
+apiVersion: ingestion.dataplatform/v1
+kind: Filesystem
+metadata:
+  name: trips
+spec:
+  bucket_url: {bucket_url}
+  file_glob: 202[5-6]/*.csv
+  table_name: trips
+  primary_key: [started_at, start_station_id, end_station_id]
+"""
+
+
+def write_csv(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
+def test_load_filesystem_manifest_returns_a_source(tmp_path: Path) -> None:
+    source = load_manifest(write_manifest(tmp_path, filesystem_manifest(tmp_path.as_uri())))
+    assert source.name == "trips"
+    assert source.key("trips") == ["started_at", "start_station_id", "end_station_id"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        filesystem_manifest("file:///trips").replace("  table_name: trips\n", ""),
+        filesystem_manifest("file:///trips").replace(
+            "  primary_key: [started_at, start_station_id, end_station_id]\n",
+            "",
+        ),
+        filesystem_manifest("file:///trips") + "  reader: csv\n",
+    ],
+)
+def test_invalid_filesystem_spec_is_a_manifest_error(tmp_path: Path, text: str) -> None:
+    with pytest.raises(ManifestError):
+        load_manifest(write_manifest(tmp_path, text))
+
+
+def test_missing_filesystem_bucket_url_is_a_manifest_error(tmp_path: Path) -> None:
+    text = filesystem_manifest("file:///trips").replace("  bucket_url: file:///trips\n", "")
+    with pytest.raises(ManifestError):
+        load_manifest(write_manifest(tmp_path, text))
+
+
+def test_missing_filesystem_file_glob_is_a_manifest_error(tmp_path: Path) -> None:
+    text = filesystem_manifest("file:///trips").replace("  file_glob: 202[5-6]/*.csv\n", "")
+    with pytest.raises(ManifestError):
+        load_manifest(write_manifest(tmp_path, text))
+
+
+def test_filesystem_records_yields_csv_rows(tmp_path: Path) -> None:
+    files = tmp_path / "files"
+    write_csv(
+        files / "2026" / "01.csv",
+        "started_at,start_station_id,end_station_id\n2026-01-01 00:00:00.000,1,2\n",
+    )
+    write_csv(
+        files / "2024" / "01.csv",
+        "started_at,start_station_id,end_station_id\n2024-01-01 00:00:00.000,3,4\n",
+    )
+    source = load_manifest(write_manifest(tmp_path, filesystem_manifest(files.as_uri())))
+    assert list(source.records()) == [
+        (
+            "trips",
+            [
+                {
+                    "started_at": "2026-01-01 00:00:00.000",
+                    "start_station_id": 1,
+                    "end_station_id": 2,
+                }
+            ],
+        )
+    ]
+
+
+def test_filesystem_records_reads_matching_csv_files(tmp_path: Path) -> None:
+    files = tmp_path / "files"
+    write_csv(
+        files / "2025" / "12.csv",
+        "started_at,start_station_id,end_station_id\n2025-12-01 00:00:00.000,1,2\n",
+    )
+    write_csv(
+        files / "2026" / "01.csv",
+        "started_at,start_station_id,end_station_id\n2026-01-01 00:00:00.000,3,4\n",
+    )
+    source = load_manifest(write_manifest(tmp_path, filesystem_manifest(files.as_uri())))
+    records = list(source.records())
+    assert len(records) == 1
+    assert records[0][0] == "trips"
+    station_ids = []
+    for row in records[0][1]:
+        station_ids.append(row["start_station_id"])
+    assert sorted(station_ids) == [1, 3]

@@ -19,3 +19,4 @@
 - Name modules and functions after the work they do.
 - Split functions only to improve abstraction, not merely to reduce length.
 - Be consistent with names, style, and patterns.
+- Check if packages you use already solve what you are trying to implement

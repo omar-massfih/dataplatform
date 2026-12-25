@@ -1,20 +1,15 @@
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, HTTPServer
-from io import BytesIO
 from pathlib import Path
 from threading import Thread
 
-import boto3
 import pytest
 from dlt.common.exceptions import DltException
-from moto import mock_aws
-from pyarrow.parquet import read_table
 
-from bucket import BucketError, open_bucket
-from extract import extract, extracted_files, read_extracted_file
-from manifest import load_manifest
+from extract import extract, extracted_items, read_extracted_item
+from manifest import Source, load_manifest
 
-ROWS = [{"date": "2026-05-17", "localName": "Syttende mai"}]
+ROWS = [{"date": "2026-05-17", "local_name": "Syttende mai"}]
 
 
 def write_manifest(tmp_path: Path, text: str) -> str:
@@ -89,32 +84,27 @@ def missing_api() -> Iterator[str]:
     yield from serve(MissingHandler)
 
 
-@pytest.fixture
-def s3_bucket(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "testing")
-    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "testing")
-    monkeypatch.setenv("AWS_DEFAULT_REGION", "us-east-1")
-    monkeypatch.setenv("DESTINATION__FILESYSTEM__BUCKET_URL", "s3://ingestion")
-    with mock_aws():
-        boto3.client("s3", region_name="us-east-1").create_bucket(Bucket="ingestion")
-        yield
+def listed_files(source: Source) -> list[dict]:
+    files = []
+    for item in extracted_items(source.name):
+        files.append(item)
+    return files
 
 
-def raw_keys() -> list[str]:
-    return open_bucket().glob("holidays/public_holidays/*/*.parquet")
-
-
-def read_rows(key: str) -> list[dict]:
-    table = read_table(BytesIO(open_bucket().read(key)))
-    return table.to_pylist()
+def extracted_rows(item: dict) -> list[dict]:
+    rows = []
+    for row in read_extracted_item(item):
+        rows.append(row.data)
+    return rows
 
 
 def test_extracts_records_as_parquet(tmp_path: Path, holidays_api: str, s3_bucket: None) -> None:
-    extract(load_manifest(write_manifest(tmp_path, manifest(holidays_api))))
-    keys = raw_keys()
-    assert len(keys) == 2
-    assert read_rows(keys[0]) == ROWS
-    assert read_rows(keys[1]) == ROWS
+    source = load_manifest(write_manifest(tmp_path, manifest(holidays_api)))
+    extract(source)
+    files = listed_files(source)
+    assert len(files) == 2
+    assert extracted_rows(files[0]) == ROWS
+    assert extracted_rows(files[1]) == ROWS
 
 
 def test_second_extract_appends_new_files(
@@ -122,9 +112,13 @@ def test_second_extract_appends_new_files(
 ) -> None:
     source = load_manifest(write_manifest(tmp_path, manifest(holidays_api)))
     extract(source)
-    first = raw_keys()
+    first = []
+    for file in listed_files(source):
+        first.append(file["relative_path"])
     extract(source)
-    keys = raw_keys()
+    keys = []
+    for file in listed_files(source):
+        keys.append(file["relative_path"])
     assert len(first) == 2
     assert len(keys) == 4
     assert set(first) < set(keys)
@@ -134,46 +128,13 @@ def test_fetch_failure_is_a_dlt_error(tmp_path: Path, missing_api: str, s3_bucke
     source = load_manifest(write_manifest(tmp_path, manifest(missing_api)))
     with pytest.raises(DltException):
         extract(source)
-    assert raw_keys() == []
+    assert listed_files(source) == []
 
 
-def test_missing_bucket_url_is_a_bucket_error(
+def test_missing_bucket_url_is_a_dlt_error(
     tmp_path: Path, holidays_api: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("DESTINATION__FILESYSTEM__BUCKET_URL", raising=False)
     source = load_manifest(write_manifest(tmp_path, manifest(holidays_api)))
-    with pytest.raises(BucketError, match="DESTINATION__FILESYSTEM__BUCKET_URL"):
+    with pytest.raises(DltException):
         extract(source)
-
-
-def test_extracted_files_lists_extracted_batches(
-    tmp_path: Path, holidays_api: str, s3_bucket: None
-) -> None:
-    source = load_manifest(write_manifest(tmp_path, manifest(holidays_api)))
-    extract(source)
-    files = extracted_files(source)
-    assert len(files) == 2
-    assert all(file.table == "public_holidays" for file in files)
-    assert all(file.rows == [] for file in files)
-    assert all(file.modified_at.tzinfo is not None for file in files)
-
-
-def test_read_extracted_file_returns_extracted_rows(
-    tmp_path: Path, holidays_api: str, s3_bucket: None
-) -> None:
-    source = load_manifest(write_manifest(tmp_path, manifest(holidays_api)))
-    extract(source)
-    files = extracted_files(source)
-    extracted_file = read_extracted_file(files[0].key)
-    assert extracted_file.table == "public_holidays"
-    assert extracted_file.rows == ROWS
-    assert extracted_file.modified_at.tzinfo is not None
-
-
-def test_extracted_files_missing_bucket_url_is_a_bucket_error(
-    tmp_path: Path, holidays_api: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.delenv("DESTINATION__FILESYSTEM__BUCKET_URL", raising=False)
-    source = load_manifest(write_manifest(tmp_path, manifest(holidays_api)))
-    with pytest.raises(BucketError, match="DESTINATION__FILESYSTEM__BUCKET_URL"):
-        extracted_files(source)

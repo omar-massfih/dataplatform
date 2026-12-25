@@ -1,41 +1,81 @@
-from datetime import datetime
-from typing import NamedTuple
+import os
+from collections.abc import Iterator
+
+import dlt
+import dlt.destinations
+from dlt.common.schema import Schema
+from dlt.common.typing import TDataItem
+from dlt.sources import DltResource
+from dlt.sources.filesystem import filesystem, read_parquet
+from pyarrow import Table
 
 from manifest import Source
-from raw import raw_files, read_raw_file, write_raw_file
 
-
-class ExtractedFile(NamedTuple):
-    key: str
-    table: str
-    modified_at: datetime
-    rows: list[dict]
+_BUCKET_URL = "DESTINATION__FILESYSTEM__BUCKET_URL"
+_PIPELINE_SUFFIX = "_extract"
 
 
 def extract(source: Source) -> None:
     for table, rows in source.records():
-        write_raw_file(source.name, table, rows)
+        write_extracted_file(source.name, table, rows)
 
 
-def extracted_files(source: Source) -> list[ExtractedFile]:
-    files = []
-    for raw_file in raw_files(source.name):
-        files.append(
-            ExtractedFile(
-                raw_file.key,
-                raw_file.table,
-                raw_file.modified_at,
-                raw_file.rows,
-            )
+def extracted_items(source: str) -> list[dict]:
+    items = []
+    listed_files = filesystem(
+        bucket_url=os.environ.get(_BUCKET_URL, "").strip(),
+        file_glob=f"{source}/*/*.parquet",
+    )
+    for listed_file in listed_files:
+        items.append(listed_file)
+    return items
+
+
+def extracted_files(source: str) -> DltResource:
+    items = extracted_items(source)
+
+    @dlt.resource(
+        name="extracted_files",
+        primary_key="relative_path",
+        incremental=dlt.sources.incremental("modification_date"),
+    )
+    def listed() -> object:
+        yield from items
+
+    return listed()
+
+
+def _read_extracted_file(key: str) -> DltResource:
+    return (
+        filesystem(
+            bucket_url=os.environ.get(_BUCKET_URL, "").strip(),
+            file_glob=key,
         )
-    return files
+        | read_parquet()
+    )
 
 
-def read_extracted_file(key: str) -> ExtractedFile:
-    raw_file = read_raw_file(key)
-    return ExtractedFile(
-        raw_file.key,
-        raw_file.table,
-        raw_file.modified_at,
-        raw_file.rows,
+def read_extracted_item(item: dict) -> Iterator[TDataItem]:
+    relative_path = item["relative_path"]
+    table = relative_path.split("/")[1]
+    for row in _read_extracted_file(relative_path):
+        yield dlt.mark.with_table_name(row, table)
+
+
+def write_extracted_file(source: str, table: str, rows: list[dict]) -> None:
+    pipeline = _pipeline(source)
+    pipeline.run(
+        Table.from_pylist(rows),
+        table_name=table,
+        write_disposition="append",
+        loader_file_format="parquet",
+        schema=Schema(f"{source}{_PIPELINE_SUFFIX}"),
+    )
+
+
+def _pipeline(source: str) -> dlt.Pipeline:
+    return dlt.pipeline(
+        pipeline_name=f"{source}{_PIPELINE_SUFFIX}",
+        destination=dlt.destinations.filesystem(warn_unsafe_layout_separators=False),
+        dataset_name=source,
     )

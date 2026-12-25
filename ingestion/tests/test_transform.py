@@ -5,10 +5,8 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from threading import Thread
 
-import boto3
 import pytest
 from dlt.destinations import sqlalchemy
-from moto import mock_aws
 
 from extract import extract
 from load import load
@@ -22,7 +20,10 @@ ROWS = [("2026-05-17", "Syttende mai")]
 def write_manifest(
     tmp_path: Path, name: str, base_url: str, primary_key: str = "[date, local_name]"
 ) -> str:
-    key = f"    primary_key: {primary_key}\n" if primary_key else ""
+    if primary_key:
+        key = f"    primary_key: {primary_key}\n"
+    else:
+        key = ""
     path = tmp_path / "holidays.yaml"
     path.write_text(
         f"""
@@ -105,17 +106,6 @@ def nested_api() -> Iterator[str]:
 
 
 @pytest.fixture
-def s3_bucket(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "testing")
-    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "testing")
-    monkeypatch.setenv("AWS_DEFAULT_REGION", "us-east-1")
-    monkeypatch.setenv("DESTINATION__FILESYSTEM__BUCKET_URL", "s3://ingestion")
-    with mock_aws():
-        boto3.client("s3", region_name="us-east-1").create_bucket(Bucket="ingestion")
-        yield
-
-
-@pytest.fixture
 def sqlite_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     path = tmp_path / "warehouse.db"
     monkeypatch.setenv(
@@ -146,12 +136,16 @@ def transform_rows(path: Path, dataset: str) -> list[tuple[str, str, str, str | 
         ).fetchall()
         transformed = []
         for date, name, valid_from, valid_to in rows:
+            if valid_to is None:
+                valid_to_text = None
+            else:
+                valid_to_text = str(valid_to)
             transformed.append(
                 (
                     str(date),
                     str(name),
                     str(valid_from),
-                    None if valid_to is None else str(valid_to),
+                    valid_to_text,
                 )
             )
         return transformed
