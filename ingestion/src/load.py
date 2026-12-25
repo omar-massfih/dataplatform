@@ -5,7 +5,7 @@ import dlt
 from dlt.sources import DltResource
 
 from extract import extracted_files, extracted_items, read_extracted_item
-from manifest import Source
+from sources import Source
 from warehouse import read_dataset, write_dataset
 
 LOAD_TIMESTAMP_COLUMN = "loaded_at"

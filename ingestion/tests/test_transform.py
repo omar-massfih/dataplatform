@@ -11,6 +11,7 @@ from dlt.destinations import sqlalchemy
 from extract import extract
 from load import load
 from manifest import load_manifest
+from sources import open_source
 from transform import VALID_FROM_COLUMN, VALID_TO_COLUMN, transform
 from warehouse import WarehouseError, read_dataset
 
@@ -160,7 +161,8 @@ def test_transform_opens_current_rows(
 ) -> None:
     name = source_name(tmp_path)
     path = write_manifest(tmp_path, name, holidays_api)
-    source = load_manifest(path)
+    manifest = load_manifest(path)
+    source = open_source(manifest)
     extract(source)
     load(source)
     transform(source)
@@ -178,7 +180,8 @@ def test_unchanged_rerun_keeps_valid_from(
 ) -> None:
     name = source_name(tmp_path)
     path = write_manifest(tmp_path, name, holidays_api)
-    source = load_manifest(path)
+    manifest = load_manifest(path)
+    source = open_source(manifest)
     extract(source)
     load(source)
     transform(source)
@@ -194,7 +197,8 @@ def test_changed_row_closes_previous_version(
 ) -> None:
     name = source_name(tmp_path)
     path = write_manifest(tmp_path, name, holidays_api, primary_key="[date]")
-    source = load_manifest(path)
+    manifest = load_manifest(path)
+    source = open_source(manifest)
     extract(source)
     load(source)
     transform(source)
@@ -218,7 +222,8 @@ def test_missing_credentials_is_a_warehouse_error(
     monkeypatch.delenv("DESTINATION__POSTGRES__CREDENTIALS", raising=False)
     name = source_name(tmp_path)
     path = write_manifest(tmp_path, name, holidays_api)
-    source = load_manifest(path)
+    manifest = load_manifest(path)
+    source = open_source(manifest)
     extract(source)
     with pytest.raises(WarehouseError, match="DESTINATION__POSTGRES__CREDENTIALS"):
         transform(source)
@@ -229,7 +234,8 @@ def test_transform_without_loaded_tables_writes_nothing(
 ) -> None:
     name = source_name(tmp_path)
     path = write_manifest(tmp_path, name, holidays_api)
-    source = load_manifest(path)
+    manifest = load_manifest(path)
+    source = open_source(manifest)
     extract(source)
     transform(source)
     db = sqlite_db.with_name(f"{sqlite_db.stem}__{name}_transform.db")
@@ -241,7 +247,8 @@ def test_transform_keeps_nested_columns_on_the_parent_table(
 ) -> None:
     name = source_name(tmp_path)
     path = write_manifest(tmp_path, name, nested_api)
-    source = load_manifest(path)
+    manifest = load_manifest(path)
+    source = open_source(manifest)
     extract(source)
     load(source)
     transform(source)

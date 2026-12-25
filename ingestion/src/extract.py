@@ -9,7 +9,7 @@ from dlt.sources import DltResource
 from dlt.sources.filesystem import filesystem, read_parquet
 from pyarrow import Table
 
-from manifest import Source
+from sources import Source
 
 _BUCKET_URL = "DESTINATION__FILESYSTEM__BUCKET_URL"
 _PIPELINE_SUFFIX = "_extract"

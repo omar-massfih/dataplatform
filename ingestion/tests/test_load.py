@@ -11,6 +11,7 @@ from dlt.destinations import sqlalchemy
 from extract import extract
 from load import LOAD_TIMESTAMP_COLUMN, load, loaded_tables
 from manifest import load_manifest
+from sources import open_source
 from warehouse import WarehouseError
 
 ROWS = [("2026-05-17", "Syttende mai")]
@@ -147,7 +148,8 @@ def test_load_appends_extracted_rows(
 ) -> None:
     name = source_name(tmp_path)
     path = write_manifest(tmp_path, name, holidays_api)
-    source = load_manifest(path)
+    manifest = load_manifest(path)
+    source = open_source(manifest)
     extract(source)
     load(source)
     assert loaded_rows(sqlite_db, name) == ROWS
@@ -160,7 +162,8 @@ def test_second_load_keeps_appended_rows(
 ) -> None:
     name = source_name(tmp_path)
     path = write_manifest(tmp_path, name, holidays_api)
-    source = load_manifest(path)
+    manifest = load_manifest(path)
+    source = open_source(manifest)
     extract(source)
     load(source)
     load(source)
@@ -172,7 +175,8 @@ def test_second_extract_appends_new_rows(
 ) -> None:
     name = source_name(tmp_path)
     path = write_manifest(tmp_path, name, holidays_api)
-    source = load_manifest(path)
+    manifest = load_manifest(path)
+    source = open_source(manifest)
     extract(source)
     load(source)
     extract(source)
@@ -187,7 +191,8 @@ def test_missing_credentials_is_a_warehouse_error(
     monkeypatch.delenv("DESTINATION__POSTGRES__CREDENTIALS", raising=False)
     name = source_name(tmp_path)
     path = write_manifest(tmp_path, name, holidays_api)
-    source = load_manifest(path)
+    manifest = load_manifest(path)
+    source = open_source(manifest)
     extract(source)
     with pytest.raises(WarehouseError, match="DESTINATION__POSTGRES__CREDENTIALS"):
         load(source)
@@ -198,7 +203,8 @@ def test_missing_bucket_url_is_a_dlt_error(
 ) -> None:
     name = source_name(tmp_path)
     path = write_manifest(tmp_path, name, holidays_api)
-    source = load_manifest(path)
+    manifest = load_manifest(path)
+    source = open_source(manifest)
     monkeypatch.delenv("DESTINATION__FILESYSTEM__BUCKET_URL", raising=False)
     with pytest.raises(DltException):
         load(source)
@@ -209,7 +215,8 @@ def test_load_without_extracted_files_writes_nothing(
 ) -> None:
     name = source_name(tmp_path)
     path = write_manifest(tmp_path, name, holidays_api)
-    source = load_manifest(path)
+    manifest = load_manifest(path)
+    source = open_source(manifest)
     load(source)
     assert loaded_tables(source) == {}
 
@@ -219,7 +226,8 @@ def test_loaded_tables_returns_loaded_rows(
 ) -> None:
     name = source_name(tmp_path)
     path = write_manifest(tmp_path, name, holidays_api)
-    source = load_manifest(path)
+    manifest = load_manifest(path)
+    source = open_source(manifest)
     extract(source)
     load(source)
     loaded = loaded_tables(source)
@@ -237,7 +245,8 @@ def test_loaded_tables_returns_no_tables_before_load(
 ) -> None:
     name = source_name(tmp_path)
     path = write_manifest(tmp_path, name, holidays_api)
-    source = load_manifest(path)
+    manifest = load_manifest(path)
+    source = open_source(manifest)
     extract(source)
     assert loaded_tables(source) == {}
 
@@ -248,7 +257,8 @@ def test_loaded_tables_missing_credentials_is_a_warehouse_error(
     monkeypatch.delenv("DESTINATION__POSTGRES__CREDENTIALS", raising=False)
     name = source_name(tmp_path)
     path = write_manifest(tmp_path, name, holidays_api)
-    source = load_manifest(path)
+    manifest = load_manifest(path)
+    source = open_source(manifest)
     with pytest.raises(WarehouseError, match="DESTINATION__POSTGRES__CREDENTIALS"):
         loaded_tables(source)
 
@@ -258,7 +268,8 @@ def test_load_keeps_nested_columns_on_the_parent_table(
 ) -> None:
     name = source_name(tmp_path)
     path = write_manifest(tmp_path, name, nested_api)
-    source = load_manifest(path)
+    manifest = load_manifest(path)
+    source = open_source(manifest)
     extract(source)
     load(source)
     loaded = loaded_tables(source)
