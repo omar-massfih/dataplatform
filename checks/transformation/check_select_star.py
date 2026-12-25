@@ -28,7 +28,8 @@ def sql_files(directory: Path) -> list[Path]:
 def model_sql(root: Path) -> list[Path]:
     files: list[Path] = []
     for layer in ("staging", "marts"):
-        files.extend(sql_files(root / "transformation" / "models" / layer))
+        found = sql_files(root / "transformation" / "models" / layer)
+        files.extend(found)
     return files
 
 
@@ -37,8 +38,10 @@ def without_count_star(text: str) -> str:
 
 
 def star_line(text: str) -> int:
-    for line_no, line in enumerate(text.splitlines(), start=1):
-        if STAR.search(without_count_star(line)):
+    lines = text.splitlines()
+    for line_no, line in enumerate(lines, start=1):
+        cleaned = without_count_star(line)
+        if STAR.search(cleaned):
             return line_no
     return 1
 
@@ -49,15 +52,19 @@ def check_file(path: Path, root: Path) -> list[check_no_comments.Finding]:
         text = path.read_text(encoding="utf-8")
     except UnicodeDecodeError as err:
         return [check_no_comments.Finding(relative, 1, f"could not read SQL: {err}")]
-    if STAR.search(without_count_star(text)) is None:
+    cleaned = without_count_star(text)
+    if STAR.search(cleaned) is None:
         return []
-    return [check_no_comments.Finding(relative, star_line(text), MESSAGE)]
+    line = star_line(text)
+    finding = check_no_comments.Finding(relative, line, MESSAGE)
+    return [finding]
 
 
 def check_tree(root: Path) -> list[check_no_comments.Finding]:
     findings: list[check_no_comments.Finding] = []
     for path in model_sql(root):
-        findings.extend(check_file(path, root))
+        found = check_file(path, root)
+        findings.extend(found)
     return findings
 
 
@@ -72,11 +79,13 @@ def main(argv: list[str] | None = None) -> int:
         root = repo_root()
     findings = check_tree(root)
     for item in findings:
-        print(item.render())
+        line = item.render()
+        print(line)
     if findings:
         return 1
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    status = main()
+    raise SystemExit(status)

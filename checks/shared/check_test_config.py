@@ -28,14 +28,17 @@ class ConfigRefVisitor(ast.NodeVisitor):
 
     def visit_Constant(self, node: ast.Constant) -> None:
         if isinstance(node.value, str) and is_config_ref(node.value):
-            self.findings.append(check_no_comments.Finding(self.path, node.lineno, MESSAGE))
+            finding = check_no_comments.Finding(self.path, node.lineno, MESSAGE)
+            self.findings.append(finding)
         self.generic_visit(node)
 
 
 def check_python(path: Path, root: Path) -> list[check_no_comments.Finding]:
     relative = check_no_comments.rel(path, root)
     try:
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        text = path.read_text(encoding="utf-8")
+        filename = str(path)
+        tree = ast.parse(text, filename=filename)
     except (SyntaxError, UnicodeDecodeError) as err:
         return [check_no_comments.Finding(relative, 1, f"could not parse Python: {err}")]
     visitor = ConfigRefVisitor(relative)
@@ -66,7 +69,8 @@ def test_dirs(root: Path) -> list[Path]:
 def check_file(path: Path, root: Path) -> list[check_no_comments.Finding]:
     if path.suffix.lower() not in check_no_comments.PYTHON_SUFFIXES:
         return []
-    relative = Path(check_no_comments.rel(path, root))
+    relative_text = check_no_comments.rel(path, root)
+    relative = Path(relative_text)
     if not is_tests_path(relative):
         return []
     if path.name == "test_check_test_config.py":
@@ -78,14 +82,16 @@ def test_files(root: Path) -> list[Path]:
     files: list[Path] = []
     for tests in test_dirs(root):
         if tests.is_dir():
-            files.extend(check_no_comments.iter_files(tests))
+            found = check_no_comments.iter_files(tests)
+            files.extend(found)
     return files
 
 
 def check_tree(root: Path) -> list[check_no_comments.Finding]:
     findings: list[check_no_comments.Finding] = []
     for path in test_files(root):
-        findings.extend(check_file(path, root))
+        found = check_file(path, root)
+        findings.extend(found)
     return findings
 
 
@@ -100,11 +106,13 @@ def main(argv: list[str] | None = None) -> int:
         root = repo_root()
     findings = check_tree(root)
     for finding in findings:
-        print(finding.render())
+        line = finding.render()
+        print(line)
     if findings:
         return 1
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    status = main()
+    raise SystemExit(status)

@@ -12,7 +12,7 @@ def test_run_discovers_shared_ingestion_and_transformation_checks() -> None:
     assert "check_no_comments.py" in names
     assert "check_allowed_imports.py" in names
     assert "check_ingestion_main.py" in names
-    assert "check_nested_open_source.py" in names
+    assert "check_nested_calls.py" in names
     assert "check_select_star.py" in names
     assert "check_staging_join.py" in names
 

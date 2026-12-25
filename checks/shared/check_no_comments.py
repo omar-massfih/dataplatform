@@ -85,7 +85,10 @@ def repo_root() -> Path:
 
 
 def rel(path: Path, root: Path) -> str:
-    return path.resolve().relative_to(root.resolve()).as_posix()
+    resolved_path = path.resolve()
+    resolved_root = root.resolve()
+    relative = resolved_path.relative_to(resolved_root)
+    return relative.as_posix()
 
 
 def is_skipped_dir(name: str) -> bool:
@@ -103,10 +106,12 @@ def should_skip_file(path: Path) -> bool:
 
 def iter_files(root: Path) -> list[Path]:
     files: list[Path] = []
-    for path in sorted(root.rglob("*")):
+    paths = root.rglob("*")
+    for path in sorted(paths):
         if not path.is_file():
             continue
-        if any(is_skipped_dir(part) for part in path.relative_to(root).parts[:-1]):
+        relative = path.relative_to(root)
+        if any(is_skipped_dir(part) for part in relative.parts[:-1]):
             continue
         if should_skip_file(path):
             continue
@@ -123,7 +128,8 @@ def check_python(path: Path, root: Path) -> list[Finding]:
     relative = rel(path, root)
     try:
         with tokenize.open(path) as handle:
-            tokens = list(tokenize.generate_tokens(handle.readline))
+            generated = tokenize.generate_tokens(handle.readline)
+            tokens = list(generated)
     except (tokenize.TokenError, SyntaxError, UnicodeDecodeError) as err:
         return [Finding(relative, 1, f"could not tokenize Python: {err}")]
     for token in tokens:
@@ -133,11 +139,16 @@ def check_python(path: Path, root: Path) -> list[Finding]:
         text = token.string
         if line_no == 1 and text.startswith("#!"):
             continue
-        findings.append(Finding(relative, line_no, "comment is forbidden"))
+        finding = Finding(relative, line_no, "comment is forbidden")
+        findings.append(finding)
     try:
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        text = path.read_text(encoding="utf-8")
+        filename = str(path)
+        tree = ast.parse(text, filename=filename)
     except (SyntaxError, UnicodeDecodeError) as err:
-        findings.append(Finding(relative, 1, f"could not parse Python: {err}"))
+        message = f"could not parse Python: {err}"
+        finding = Finding(relative, 1, message)
+        findings.append(finding)
         return findings
     for node in ast.walk(tree):
         if not isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -149,7 +160,8 @@ def check_python(path: Path, root: Path) -> list[Finding]:
             continue
         value = first.value
         if isinstance(value, ast.Constant) and isinstance(value.value, str):
-            findings.append(Finding(relative, first.lineno, "docstring is forbidden"))
+            finding = Finding(relative, first.lineno, "docstring is forbidden")
+            findings.append(finding)
     return findings
 
 
@@ -202,13 +214,15 @@ def check_hash_lines(
 ) -> list[Finding]:
     findings: list[Finding] = []
     relative = rel(path, root)
-    for line_no, line in enumerate(text.splitlines(), start=1):
+    lines = text.splitlines()
+    for line_no, line in enumerate(lines, start=1):
         index = hash_comment_index(line, require_word_boundary)
         if index is None:
             continue
         if allow_shebang and line_no == 1 and line[index:].startswith("#!"):
             continue
-        findings.append(Finding(relative, line_no, "comment is forbidden"))
+        finding = Finding(relative, line_no, "comment is forbidden")
+        findings.append(finding)
     return findings
 
 
@@ -228,7 +242,8 @@ def yaml_block_header(line: str) -> bool:
 
 
 def line_indent(line: str) -> int:
-    return len(line) - len(line.lstrip(" "))
+    stripped = line.lstrip(" ")
+    return len(line) - len(stripped)
 
 
 def check_yaml(path: Path, root: Path, text: str) -> list[Finding]:
@@ -256,7 +271,8 @@ def check_yaml(path: Path, root: Path, text: str) -> list[Finding]:
             block_indent = None
         index = hash_comment_index(line, True)
         if index is not None:
-            findings.append(Finding(relative, line_no, "comment is forbidden"))
+            finding = Finding(relative, line_no, "comment is forbidden")
+            findings.append(finding)
             content = line[:index]
         else:
             content = line
@@ -326,7 +342,8 @@ def check_toml(path: Path, root: Path, text: str) -> list[Finding]:
                 index += 1
                 continue
             if line[index] == "#":
-                findings.append(Finding(relative, line_no, "comment is forbidden"))
+                finding = Finding(relative, line_no, "comment is forbidden")
+                findings.append(finding)
                 break
             index += 1
         line_no += 1
@@ -396,17 +413,20 @@ def check_sql(path: Path, root: Path, text: str) -> list[Finding]:
             index += 1
             continue
         if char == "-" and nxt == "-":
-            findings.append(Finding(relative, line_no, "comment is forbidden"))
+            finding = Finding(relative, line_no, "comment is forbidden")
+            findings.append(finding)
             while index < length and text[index] != "\n":
                 index += 1
             continue
         if char == "/" and nxt == "*":
-            findings.append(Finding(relative, line_no, "comment is forbidden"))
+            finding = Finding(relative, line_no, "comment is forbidden")
+            findings.append(finding)
             in_block = True
             index += 2
             continue
         if char == "{" and nxt == "#":
-            findings.append(Finding(relative, line_no, "comment is forbidden"))
+            finding = Finding(relative, line_no, "comment is forbidden")
+            findings.append(finding)
             in_jinja = True
             index += 2
             continue
@@ -444,12 +464,14 @@ def check_json(path: Path, root: Path, text: str) -> list[Finding]:
             index += 1
             continue
         if char == "/" and nxt == "/":
-            findings.append(Finding(relative, line_no, "comment is forbidden"))
+            finding = Finding(relative, line_no, "comment is forbidden")
+            findings.append(finding)
             while index < length and text[index] != "\n":
                 index += 1
             continue
         if char == "/" and nxt == "*":
-            findings.append(Finding(relative, line_no, "comment is forbidden"))
+            finding = Finding(relative, line_no, "comment is forbidden")
+            findings.append(finding)
             index += 2
             while index < length:
                 if text[index] == "\n":
@@ -466,19 +488,23 @@ def check_json(path: Path, root: Path, text: str) -> list[Finding]:
 def check_docker(path: Path, root: Path, text: str) -> list[Finding]:
     findings: list[Finding] = []
     relative = rel(path, root)
-    for line_no, line in enumerate(text.splitlines(), start=1):
+    lines = text.splitlines()
+    for line_no, line in enumerate(lines, start=1):
         if line.lstrip().startswith("#"):
-            findings.append(Finding(relative, line_no, "comment is forbidden"))
+            finding = Finding(relative, line_no, "comment is forbidden")
+            findings.append(finding)
     return findings
 
 
 def check_gitignore(path: Path, root: Path, text: str) -> list[Finding]:
     findings: list[Finding] = []
     relative = rel(path, root)
-    for line_no, line in enumerate(text.splitlines(), start=1):
+    lines = text.splitlines()
+    for line_no, line in enumerate(lines, start=1):
         stripped = line.lstrip()
         if stripped.startswith("#"):
-            findings.append(Finding(relative, line_no, "comment is forbidden"))
+            finding = Finding(relative, line_no, "comment is forbidden")
+            findings.append(finding)
     return findings
 
 
@@ -549,7 +575,8 @@ def check_file(path: Path, root: Path) -> list[Finding]:
 def check_tree(root: Path) -> list[Finding]:
     findings: list[Finding] = []
     for path in iter_files(root):
-        findings.extend(check_file(path, root))
+        found = check_file(path, root)
+        findings.extend(found)
     return findings
 
 
@@ -564,11 +591,13 @@ def main(argv: list[str] | None = None) -> int:
         root = repo_root()
     findings = check_tree(root)
     for finding in findings:
-        print(finding.render())
+        line = finding.render()
+        print(line)
     if findings:
         return 1
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    status = main()
+    raise SystemExit(status)

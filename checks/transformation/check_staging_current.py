@@ -39,7 +39,8 @@ def check_file(path: Path, root: Path) -> list[check_no_comments.Finding]:
 def check_tree(root: Path) -> list[check_no_comments.Finding]:
     findings: list[check_no_comments.Finding] = []
     for path in staging_sql(root):
-        findings.extend(check_file(path, root))
+        found = check_file(path, root)
+        findings.extend(found)
     return findings
 
 
@@ -54,11 +55,13 @@ def main(argv: list[str] | None = None) -> int:
         root = repo_root()
     findings = check_tree(root)
     for item in findings:
-        print(item.render())
+        line = item.render()
+        print(line)
     if findings:
         return 1
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    status = main()
+    raise SystemExit(status)

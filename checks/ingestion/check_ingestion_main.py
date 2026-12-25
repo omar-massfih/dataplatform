@@ -23,8 +23,10 @@ def check_tree(root: Path) -> list[check_no_comments.Finding]:
     findings: list[check_no_comments.Finding] = []
     main = ingestion / "main.py"
     if not main.is_file():
-        findings.append(check_no_comments.Finding("ingestion/main.py", 1, MESSAGE))
-    for path in sorted(ingestion.iterdir()):
+        finding = check_no_comments.Finding("ingestion/main.py", 1, MESSAGE)
+        findings.append(finding)
+    entries = ingestion.iterdir()
+    for path in sorted(entries):
         if not path.is_file():
             continue
         if not is_python(path):
@@ -32,7 +34,8 @@ def check_tree(root: Path) -> list[check_no_comments.Finding]:
         if path.name == "main.py":
             continue
         relative = check_no_comments.rel(path, root)
-        findings.append(check_no_comments.Finding(relative, 1, MESSAGE))
+        finding = check_no_comments.Finding(relative, 1, MESSAGE)
+        findings.append(finding)
     return findings
 
 
@@ -47,11 +50,13 @@ def main(argv: list[str] | None = None) -> int:
         root = repo_root()
     findings = check_tree(root)
     for finding in findings:
-        print(finding.render())
+        line = finding.render()
+        print(line)
     if findings:
         return 1
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    status = main()
+    raise SystemExit(status)

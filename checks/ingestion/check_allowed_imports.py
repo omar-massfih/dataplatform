@@ -25,12 +25,15 @@ def repo_root() -> Path:
 
 def module_name(path: Path, root: Path) -> str | None:
     try:
-        relative = path.resolve().relative_to((root / "ingestion").resolve())
+        resolved_path = path.resolve()
+        ingestion_root = (root / "ingestion").resolve()
+        relative = resolved_path.relative_to(ingestion_root)
     except ValueError:
         return None
     if path.suffix.lower() not in check_no_comments.PYTHON_SUFFIXES:
         return None
-    parts = list(relative.with_suffix("").parts)
+    suffix_path = relative.with_suffix("")
+    parts = list(suffix_path.parts)
     if not parts or parts[0] == "tests":
         return None
     if parts[0] == "src":
@@ -83,7 +86,9 @@ def imported_modules(current: str, node: ast.Import | ast.ImportFrom) -> list[st
 def is_allowed(importer: str, imported: str) -> bool:
     if is_self(importer, imported):
         return True
-    return imported in ALLOWED.get(importer, frozenset())
+    default = frozenset()
+    allowed = ALLOWED.get(importer, default)
+    return imported in allowed
 
 
 class AllowedImportVisitor(ast.NodeVisitor):
@@ -93,7 +98,8 @@ class AllowedImportVisitor(ast.NodeVisitor):
         self.findings: list[check_no_comments.Finding] = []
 
     def add(self, node: ast.Import | ast.ImportFrom) -> None:
-        self.findings.append(check_no_comments.Finding(self.path, node.lineno, MESSAGE))
+        finding = check_no_comments.Finding(self.path, node.lineno, MESSAGE)
+        self.findings.append(finding)
 
     def visit_Import(self, node: ast.Import) -> None:
         self.check(node)
@@ -113,7 +119,9 @@ class AllowedImportVisitor(ast.NodeVisitor):
 def check_python(path: Path, root: Path, importer: str) -> list[check_no_comments.Finding]:
     relative = check_no_comments.rel(path, root)
     try:
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        text = path.read_text(encoding="utf-8")
+        filename = str(path)
+        tree = ast.parse(text, filename=filename)
     except (SyntaxError, UnicodeDecodeError) as err:
         return [check_no_comments.Finding(relative, 1, f"could not parse Python: {err}")]
     visitor = AllowedImportVisitor(relative, importer)
@@ -134,10 +142,13 @@ def check_tree(root: Path) -> list[check_no_comments.Finding]:
         return []
     findings: list[check_no_comments.Finding] = []
     for path in check_no_comments.iter_files(ingestion):
-        relative = path.resolve().relative_to(ingestion.resolve())
+        resolved_path = path.resolve()
+        resolved_ingestion = ingestion.resolve()
+        relative = resolved_path.relative_to(resolved_ingestion)
         if relative.parts and relative.parts[0] == "tests":
             continue
-        findings.extend(check_file(path, root))
+        found = check_file(path, root)
+        findings.extend(found)
     return findings
 
 
@@ -152,11 +163,13 @@ def main(argv: list[str] | None = None) -> int:
         root = repo_root()
     findings = check_tree(root)
     for finding in findings:
-        print(finding.render())
+        line = finding.render()
+        print(line)
     if findings:
         return 1
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    status = main()
+    raise SystemExit(status)

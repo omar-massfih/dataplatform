@@ -34,7 +34,8 @@ def write_manifest(tmp_path: Path, text: str) -> str:
 
 
 def test_load_manifest_returns_a_source(tmp_path: Path) -> None:
-    source = load_manifest(write_manifest(tmp_path, VALID))
+    path = write_manifest(tmp_path, VALID)
+    source = load_manifest(path)
     assert source.name == "holidays"
 
 
@@ -43,14 +44,16 @@ def test_key_reads_resource_primary_key(tmp_path: Path) -> None:
         "        path: PublicHolidays/2026/NO\n",
         "        path: PublicHolidays/2026/NO\n      primary_key: [date]\n",
     )
-    source = load_manifest(write_manifest(tmp_path, text))
+    path = write_manifest(tmp_path, text)
+    source = load_manifest(path)
     assert source.key("public_holidays") == ["date"]
 
 
 def test_missing_primary_key_is_a_manifest_error(tmp_path: Path) -> None:
     text = VALID.replace("  resource_defaults:\n    primary_key: [date, local_name]\n", "")
     with pytest.raises(ManifestError):
-        load_manifest(write_manifest(tmp_path, text))
+        path = write_manifest(tmp_path, text)
+        load_manifest(path)
 
 
 def test_missing_file_is_an_os_error(tmp_path: Path) -> None:
@@ -89,7 +92,8 @@ def test_non_mapping_is_a_validation_error(tmp_path: Path) -> None:
 )
 def test_missing_required_fields_are_validation_errors(tmp_path: Path, text: str) -> None:
     with pytest.raises(ValidationError):
-        load_manifest(write_manifest(tmp_path, text))
+        path = write_manifest(tmp_path, text)
+        load_manifest(path)
 
 
 @pytest.mark.parametrize(
@@ -106,7 +110,8 @@ def test_missing_required_fields_are_validation_errors(tmp_path: Path, text: str
 )
 def test_invalid_spec_is_a_dlt_error(tmp_path: Path, text: str) -> None:
     with pytest.raises(DltException):
-        load_manifest(write_manifest(tmp_path, text))
+        path = write_manifest(tmp_path, text)
+        load_manifest(path)
 
 
 @pytest.mark.parametrize(
@@ -120,7 +125,8 @@ def test_invalid_spec_is_a_dlt_error(tmp_path: Path, text: str) -> None:
 )
 def test_unknown_keys_are_validation_errors(tmp_path: Path, text: str) -> None:
     with pytest.raises(ValidationError):
-        load_manifest(write_manifest(tmp_path, text))
+        path = write_manifest(tmp_path, text)
+        load_manifest(path)
 
 
 def test_dlt_resource_hints_in_spec_are_accepted(tmp_path: Path) -> None:
@@ -130,7 +136,8 @@ def test_dlt_resource_hints_in_spec_are_accepted(tmp_path: Path) -> None:
         "      write_disposition: append\n"
         "      primary_key: [date]\n",
     )
-    source = load_manifest(write_manifest(tmp_path, text))
+    path = write_manifest(tmp_path, text)
+    source = load_manifest(path)
     assert source.name == "holidays"
 
 
@@ -152,7 +159,8 @@ def test_dlt_resource_hints_in_spec_are_accepted(tmp_path: Path) -> None:
 )
 def test_invalid_field_values_are_validation_errors(tmp_path: Path, text: str) -> None:
     with pytest.raises(ValidationError):
-        load_manifest(write_manifest(tmp_path, text))
+        path = write_manifest(tmp_path, text)
+        load_manifest(path)
 
 
 def serve(handler: type[BaseHTTPRequestHandler]) -> Iterator[str]:
@@ -171,7 +179,9 @@ class HolidaysHandler(BaseHTTPRequestHandler):
         body = b'[{"date":"2026-05-17","localName":"Syttende mai"}]'
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(body)))
+        length = len(body)
+        content_length = str(length)
+        self.send_header("Content-Length", content_length)
         self.end_headers()
         self.wfile.write(body)
 
@@ -200,10 +210,11 @@ def missing_api() -> Iterator[str]:
 
 def test_records_yields_table_rows(tmp_path: Path, holidays_api: str) -> None:
     text = VALID.replace("https://date.nager.at/api/v3/", holidays_api)
-    source = load_manifest(write_manifest(tmp_path, text))
-    assert list(source.records()) == [
-        ("public_holidays", [{"date": "2026-05-17", "localName": "Syttende mai"}])
-    ]
+    path = write_manifest(tmp_path, text)
+    source = load_manifest(path)
+    yielded = source.records()
+    records = list(yielded)
+    assert records == [("public_holidays", [{"date": "2026-05-17", "localName": "Syttende mai"}])]
 
 
 def test_records_keeps_shared_table_name(tmp_path: Path, holidays_api: str) -> None:
@@ -227,9 +238,12 @@ spec:
       endpoint:
         path: PublicHolidays/2027/NO
 """
-    source = load_manifest(write_manifest(tmp_path, text))
+    path = write_manifest(tmp_path, text)
+    source = load_manifest(path)
     rows = [{"date": "2026-05-17", "localName": "Syttende mai"}]
-    assert list(source.records()) == [
+    yielded = source.records()
+    records = list(yielded)
+    assert records == [
         ("public_holidays", rows),
         ("public_holidays", rows),
     ]
@@ -237,9 +251,11 @@ spec:
 
 def test_records_fetch_failure_is_a_dlt_error(tmp_path: Path, missing_api: str) -> None:
     text = VALID.replace("https://date.nager.at/api/v3/", missing_api)
-    source = load_manifest(write_manifest(tmp_path, text))
+    path = write_manifest(tmp_path, text)
+    source = load_manifest(path)
     with pytest.raises(DltException):
-        list(source.records())
+        records = source.records()
+        list(records)
 
 
 def filesystem_manifest(bucket_url: str) -> str:
@@ -262,7 +278,10 @@ def write_csv(path: Path, text: str) -> None:
 
 
 def test_load_filesystem_manifest_returns_a_source(tmp_path: Path) -> None:
-    source = load_manifest(write_manifest(tmp_path, filesystem_manifest(tmp_path.as_uri())))
+    bucket_url = tmp_path.as_uri()
+    text = filesystem_manifest(bucket_url)
+    path = write_manifest(tmp_path, text)
+    source = load_manifest(path)
     assert source.name == "trips"
     assert source.key("trips") == ["started_at", "start_station_id", "end_station_id"]
 
@@ -280,19 +299,22 @@ def test_load_filesystem_manifest_returns_a_source(tmp_path: Path) -> None:
 )
 def test_invalid_filesystem_spec_is_a_validation_error(tmp_path: Path, text: str) -> None:
     with pytest.raises(ValidationError):
-        load_manifest(write_manifest(tmp_path, text))
+        path = write_manifest(tmp_path, text)
+        load_manifest(path)
 
 
 def test_missing_filesystem_bucket_url_is_a_validation_error(tmp_path: Path) -> None:
     text = filesystem_manifest("file:///trips").replace("  bucket_url: file:///trips\n", "")
     with pytest.raises(ValidationError):
-        load_manifest(write_manifest(tmp_path, text))
+        path = write_manifest(tmp_path, text)
+        load_manifest(path)
 
 
 def test_missing_filesystem_file_glob_is_a_validation_error(tmp_path: Path) -> None:
     text = filesystem_manifest("file:///trips").replace("  file_glob: 202[5-6]/*.csv\n", "")
     with pytest.raises(ValidationError):
-        load_manifest(write_manifest(tmp_path, text))
+        path = write_manifest(tmp_path, text)
+        load_manifest(path)
 
 
 def test_filesystem_records_yields_csv_rows(tmp_path: Path) -> None:
@@ -305,8 +327,13 @@ def test_filesystem_records_yields_csv_rows(tmp_path: Path) -> None:
         files / "2024" / "01.csv",
         "started_at,start_station_id,end_station_id\n2024-01-01 00:00:00.000,3,4\n",
     )
-    source = load_manifest(write_manifest(tmp_path, filesystem_manifest(files.as_uri())))
-    assert list(source.records()) == [
+    bucket_url = files.as_uri()
+    text = filesystem_manifest(bucket_url)
+    path = write_manifest(tmp_path, text)
+    source = load_manifest(path)
+    yielded = source.records()
+    records = list(yielded)
+    assert records == [
         (
             "trips",
             [
@@ -330,8 +357,12 @@ def test_filesystem_records_reads_matching_csv_files(tmp_path: Path) -> None:
         files / "2026" / "01.csv",
         "started_at,start_station_id,end_station_id\n2026-01-01 00:00:00.000,3,4\n",
     )
-    source = load_manifest(write_manifest(tmp_path, filesystem_manifest(files.as_uri())))
-    records = list(source.records())
+    bucket_url = files.as_uri()
+    text = filesystem_manifest(bucket_url)
+    path = write_manifest(tmp_path, text)
+    source = load_manifest(path)
+    yielded = source.records()
+    records = list(yielded)
     assert len(records) == 1
     assert records[0][0] == "trips"
     station_ids = []

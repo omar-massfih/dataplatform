@@ -82,12 +82,15 @@ def load_manifest(path: str) -> Source:
         name = manifest.metadata.name
         spec = cast(RESTAPIConfig, manifest.spec)
         source = rest_api_source(spec)
-        return Source(name, _rest_keys(source, name), partial(_read_rest, spec))
+        keys = _rest_keys(source, name)
+        read = partial(_read_rest, spec)
+        return Source(name, keys, read)
     spec = manifest.spec
+    read = partial(_read_filesystem, spec.bucket_url, spec.file_glob, spec.table_name)
     return Source(
         name=manifest.metadata.name,
         keys={spec.table_name: spec.primary_key},
-        read=partial(_read_filesystem, spec.bucket_url, spec.file_glob, spec.table_name),
+        read=read,
     )
 
 
@@ -123,14 +126,12 @@ def _read_filesystem(
     bucket_url: str, file_glob: str, table_name: str
 ) -> Iterator[tuple[str, list[dict]]]:
     if bucket_url.startswith("gs://") or bucket_url.startswith("gcs://"):
-        rows = (
-            filesystem(
-                bucket_url=bucket_url,
-                file_glob=file_glob,
-                credentials=gcsfs.GCSFileSystem(token="anon"),
-            )
-            | read_csv()
+        files = filesystem(
+            bucket_url=bucket_url,
+            file_glob=file_glob,
+            credentials=gcsfs.GCSFileSystem(token="anon"),
         )
+        rows = files | read_csv()
     else:
         rows = filesystem(bucket_url=bucket_url, file_glob=file_glob) | read_csv()
     yield table_name, list(rows)

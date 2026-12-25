@@ -65,7 +65,9 @@ class HolidaysHandler(BaseHTTPRequestHandler):
         body = json.dumps([{"date": "2026-05-17", "localName": self.local_name}]).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(body)))
+        length = len(body)
+        content_length = str(length)
+        self.send_header("Content-Length", content_length)
         self.end_headers()
         self.wfile.write(body)
 
@@ -86,7 +88,9 @@ class NestedHandler(BaseHTTPRequestHandler):
         ).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(body)))
+        length = len(body)
+        content_length = str(length)
+        self.send_header("Content-Length", content_length)
         self.end_headers()
         self.wfile.write(body)
 
@@ -155,7 +159,8 @@ def test_transform_opens_current_rows(
     tmp_path: Path, holidays_api: str, s3_bucket: None, sqlite_db: Path
 ) -> None:
     name = source_name(tmp_path)
-    source = load_manifest(write_manifest(tmp_path, name, holidays_api))
+    path = write_manifest(tmp_path, name, holidays_api)
+    source = load_manifest(path)
     extract(source)
     load(source)
     transform(source)
@@ -172,7 +177,8 @@ def test_unchanged_rerun_keeps_valid_from(
     tmp_path: Path, holidays_api: str, s3_bucket: None, sqlite_db: Path
 ) -> None:
     name = source_name(tmp_path)
-    source = load_manifest(write_manifest(tmp_path, name, holidays_api))
+    path = write_manifest(tmp_path, name, holidays_api)
+    source = load_manifest(path)
     extract(source)
     load(source)
     transform(source)
@@ -187,7 +193,8 @@ def test_changed_row_closes_previous_version(
     tmp_path: Path, holidays_api: str, s3_bucket: None, sqlite_db: Path
 ) -> None:
     name = source_name(tmp_path)
-    source = load_manifest(write_manifest(tmp_path, name, holidays_api, primary_key="[date]"))
+    path = write_manifest(tmp_path, name, holidays_api, primary_key="[date]")
+    source = load_manifest(path)
     extract(source)
     load(source)
     transform(source)
@@ -209,7 +216,9 @@ def test_missing_credentials_is_a_warehouse_error(
     tmp_path: Path, holidays_api: str, s3_bucket: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("DESTINATION__POSTGRES__CREDENTIALS", raising=False)
-    source = load_manifest(write_manifest(tmp_path, source_name(tmp_path), holidays_api))
+    name = source_name(tmp_path)
+    path = write_manifest(tmp_path, name, holidays_api)
+    source = load_manifest(path)
     extract(source)
     with pytest.raises(WarehouseError, match="DESTINATION__POSTGRES__CREDENTIALS"):
         transform(source)
@@ -219,7 +228,8 @@ def test_transform_without_loaded_tables_writes_nothing(
     tmp_path: Path, holidays_api: str, s3_bucket: None, sqlite_db: Path
 ) -> None:
     name = source_name(tmp_path)
-    source = load_manifest(write_manifest(tmp_path, name, holidays_api))
+    path = write_manifest(tmp_path, name, holidays_api)
+    source = load_manifest(path)
     extract(source)
     transform(source)
     db = sqlite_db.with_name(f"{sqlite_db.stem}__{name}_transform.db")
@@ -230,7 +240,8 @@ def test_transform_keeps_nested_columns_on_the_parent_table(
     tmp_path: Path, nested_api: str, s3_bucket: None, sqlite_db: Path
 ) -> None:
     name = source_name(tmp_path)
-    source = load_manifest(write_manifest(tmp_path, name, nested_api))
+    path = write_manifest(tmp_path, name, nested_api)
+    source = load_manifest(path)
     extract(source)
     load(source)
     transform(source)

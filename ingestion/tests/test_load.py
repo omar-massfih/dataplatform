@@ -57,7 +57,9 @@ class HolidaysHandler(BaseHTTPRequestHandler):
         body = b'[{"date":"2026-05-17","localName":"Syttende mai"}]'
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(body)))
+        length = len(body)
+        content_length = str(length)
+        self.send_header("Content-Length", content_length)
         self.end_headers()
         self.wfile.write(body)
 
@@ -73,7 +75,9 @@ class NestedHandler(BaseHTTPRequestHandler):
         )
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(body)))
+        length = len(body)
+        content_length = str(length)
+        self.send_header("Content-Length", content_length)
         self.end_headers()
         self.wfile.write(body)
 
@@ -133,7 +137,8 @@ def loaded_stamps(path: Path, dataset: str) -> list[str]:
         rows = conn.execute(f"select {LOAD_TIMESTAMP_COLUMN} from public_holidays").fetchall()
         stamps = []
         for (stamp,) in rows:
-            stamps.append(str(stamp))
+            text = str(stamp)
+            stamps.append(text)
         return stamps
 
 
@@ -141,18 +146,21 @@ def test_load_appends_extracted_rows(
     tmp_path: Path, holidays_api: str, s3_bucket: None, sqlite_db: Path
 ) -> None:
     name = source_name(tmp_path)
-    source = load_manifest(write_manifest(tmp_path, name, holidays_api))
+    path = write_manifest(tmp_path, name, holidays_api)
+    source = load_manifest(path)
     extract(source)
     load(source)
     assert loaded_rows(sqlite_db, name) == ROWS
-    assert all(loaded_stamps(sqlite_db, name))
+    stamps = loaded_stamps(sqlite_db, name)
+    assert all(stamps)
 
 
 def test_second_load_keeps_appended_rows(
     tmp_path: Path, holidays_api: str, s3_bucket: None, sqlite_db: Path
 ) -> None:
     name = source_name(tmp_path)
-    source = load_manifest(write_manifest(tmp_path, name, holidays_api))
+    path = write_manifest(tmp_path, name, holidays_api)
+    source = load_manifest(path)
     extract(source)
     load(source)
     load(source)
@@ -163,7 +171,8 @@ def test_second_extract_appends_new_rows(
     tmp_path: Path, holidays_api: str, s3_bucket: None, sqlite_db: Path
 ) -> None:
     name = source_name(tmp_path)
-    source = load_manifest(write_manifest(tmp_path, name, holidays_api))
+    path = write_manifest(tmp_path, name, holidays_api)
+    source = load_manifest(path)
     extract(source)
     load(source)
     extract(source)
@@ -176,7 +185,9 @@ def test_missing_credentials_is_a_warehouse_error(
     tmp_path: Path, holidays_api: str, s3_bucket: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("DESTINATION__POSTGRES__CREDENTIALS", raising=False)
-    source = load_manifest(write_manifest(tmp_path, source_name(tmp_path), holidays_api))
+    name = source_name(tmp_path)
+    path = write_manifest(tmp_path, name, holidays_api)
+    source = load_manifest(path)
     extract(source)
     with pytest.raises(WarehouseError, match="DESTINATION__POSTGRES__CREDENTIALS"):
         load(source)
@@ -185,7 +196,9 @@ def test_missing_credentials_is_a_warehouse_error(
 def test_missing_bucket_url_is_a_dlt_error(
     tmp_path: Path, holidays_api: str, sqlite_db: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    source = load_manifest(write_manifest(tmp_path, source_name(tmp_path), holidays_api))
+    name = source_name(tmp_path)
+    path = write_manifest(tmp_path, name, holidays_api)
+    source = load_manifest(path)
     monkeypatch.delenv("DESTINATION__FILESYSTEM__BUCKET_URL", raising=False)
     with pytest.raises(DltException):
         load(source)
@@ -194,7 +207,9 @@ def test_missing_bucket_url_is_a_dlt_error(
 def test_load_without_extracted_files_writes_nothing(
     tmp_path: Path, holidays_api: str, s3_bucket: None, sqlite_db: Path
 ) -> None:
-    source = load_manifest(write_manifest(tmp_path, source_name(tmp_path), holidays_api))
+    name = source_name(tmp_path)
+    path = write_manifest(tmp_path, name, holidays_api)
+    source = load_manifest(path)
     load(source)
     assert loaded_tables(source) == {}
 
@@ -203,7 +218,8 @@ def test_loaded_tables_returns_loaded_rows(
     tmp_path: Path, holidays_api: str, s3_bucket: None, sqlite_db: Path
 ) -> None:
     name = source_name(tmp_path)
-    source = load_manifest(write_manifest(tmp_path, name, holidays_api))
+    path = write_manifest(tmp_path, name, holidays_api)
+    source = load_manifest(path)
     extract(source)
     load(source)
     loaded = loaded_tables(source)
@@ -219,7 +235,9 @@ def test_loaded_tables_returns_loaded_rows(
 def test_loaded_tables_returns_no_tables_before_load(
     tmp_path: Path, holidays_api: str, s3_bucket: None, sqlite_db: Path
 ) -> None:
-    source = load_manifest(write_manifest(tmp_path, source_name(tmp_path), holidays_api))
+    name = source_name(tmp_path)
+    path = write_manifest(tmp_path, name, holidays_api)
+    source = load_manifest(path)
     extract(source)
     assert loaded_tables(source) == {}
 
@@ -228,7 +246,9 @@ def test_loaded_tables_missing_credentials_is_a_warehouse_error(
     tmp_path: Path, holidays_api: str, s3_bucket: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("DESTINATION__POSTGRES__CREDENTIALS", raising=False)
-    source = load_manifest(write_manifest(tmp_path, source_name(tmp_path), holidays_api))
+    name = source_name(tmp_path)
+    path = write_manifest(tmp_path, name, holidays_api)
+    source = load_manifest(path)
     with pytest.raises(WarehouseError, match="DESTINATION__POSTGRES__CREDENTIALS"):
         loaded_tables(source)
 
@@ -237,7 +257,8 @@ def test_load_keeps_nested_columns_on_the_parent_table(
     tmp_path: Path, nested_api: str, s3_bucket: None, sqlite_db: Path
 ) -> None:
     name = source_name(tmp_path)
-    source = load_manifest(write_manifest(tmp_path, name, nested_api))
+    path = write_manifest(tmp_path, name, nested_api)
+    source = load_manifest(path)
     extract(source)
     load(source)
     loaded = loaded_tables(source)

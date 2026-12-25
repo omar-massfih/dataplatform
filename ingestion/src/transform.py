@@ -16,7 +16,8 @@ def transform(source: Source) -> None:
         return
 
     name = f"{source.name}{_PIPELINE_SUFFIX}"
-    write_dataset(name, name, _resources(source, loaded))
+    resources = _resources(source, loaded)
+    write_dataset(name, name, resources)
 
 
 def _resources(source: Source, loaded: dict[str, list[dict]]) -> list[DltResource]:
@@ -24,7 +25,9 @@ def _resources(source: Source, loaded: dict[str, list[dict]]) -> list[DltResourc
 
     for name, rows in loaded.items():
         primary_key = source.key(name)
-        resources.append(_resource(name, _current_rows(rows, primary_key), primary_key))
+        current = _current_rows(rows, primary_key)
+        resource = _resource(name, current, primary_key)
+        resources.append(resource)
 
     return resources
 
@@ -38,7 +41,8 @@ def _current_rows(rows: list[dict], primary_key: list[str]) -> list[dict]:
         if current is None or row[LOAD_TIMESTAMP_COLUMN] >= current[LOAD_TIMESTAMP_COLUMN]:
             latest[key] = row
 
-    return list(latest.values())
+    values = latest.values()
+    return list(values)
 
 
 def _resource(name: str, rows: list[dict], primary_key: list[str]) -> DltResource:

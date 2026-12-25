@@ -65,7 +65,9 @@ class HolidaysHandler(BaseHTTPRequestHandler):
         body = b'[{"date":"2026-05-17","localName":"Syttende mai"}]'
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(body)))
+        length = len(body)
+        content_length = str(length)
+        self.send_header("Content-Length", content_length)
         self.end_headers()
         self.wfile.write(body)
 
@@ -145,7 +147,8 @@ def test_main_extracts_loads_and_transforms_one_manifest(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     name = source_name(tmp_path, "holidays")
-    path = write_manifest(tmp_path, "holidays.yaml", manifest(name, holidays_api))
+    text = manifest(name, holidays_api)
+    path = write_manifest(tmp_path, "holidays.yaml", text)
     set_argv(monkeypatch, path)
     main()
     source = load_manifest(path)
@@ -165,8 +168,10 @@ def test_main_extracts_loads_and_transforms_several_manifests(
 ) -> None:
     holidays = source_name(tmp_path, "holidays")
     weather = source_name(tmp_path, "weather")
-    first = write_manifest(tmp_path, "holidays.yaml", manifest(holidays, holidays_api))
-    second = write_manifest(tmp_path, "weather.yaml", manifest(weather, holidays_api))
+    holidays_text = manifest(holidays, holidays_api)
+    weather_text = manifest(weather, holidays_api)
+    first = write_manifest(tmp_path, "holidays.yaml", holidays_text)
+    second = write_manifest(tmp_path, "weather.yaml", weather_text)
     set_argv(monkeypatch, first, second)
     main()
     holidays_source = load_manifest(first)
@@ -209,11 +214,13 @@ def test_main_fetch_failure_is_a_dlt_error(
     tmp_path: Path, missing_api: str, s3_bucket: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     name = source_name(tmp_path, "holidays")
-    path = write_manifest(tmp_path, "holidays.yaml", manifest(name, missing_api))
+    text = manifest(name, missing_api)
+    path = write_manifest(tmp_path, "holidays.yaml", text)
     set_argv(monkeypatch, path)
     with pytest.raises(DltException):
         main()
-    assert listed_files(load_manifest(path)) == []
+    source = load_manifest(path)
+    assert listed_files(source) == []
 
 
 def test_main_missing_bucket_url_is_a_dlt_error(
@@ -221,7 +228,8 @@ def test_main_missing_bucket_url_is_a_dlt_error(
 ) -> None:
     monkeypatch.delenv("DESTINATION__FILESYSTEM__BUCKET_URL", raising=False)
     name = source_name(tmp_path, "holidays")
-    path = write_manifest(tmp_path, "holidays.yaml", manifest(name, holidays_api))
+    text = manifest(name, holidays_api)
+    path = write_manifest(tmp_path, "holidays.yaml", text)
     set_argv(monkeypatch, path)
     with pytest.raises(DltException):
         main()
@@ -235,7 +243,8 @@ def test_main_missing_credentials_is_a_warehouse_error(
 ) -> None:
     monkeypatch.delenv("DESTINATION__POSTGRES__CREDENTIALS", raising=False)
     name = source_name(tmp_path, "holidays")
-    path = write_manifest(tmp_path, "holidays.yaml", manifest(name, holidays_api))
+    text = manifest(name, holidays_api)
+    path = write_manifest(tmp_path, "holidays.yaml", text)
     set_argv(monkeypatch, path)
     with pytest.raises(WarehouseError, match="DESTINATION__POSTGRES__CREDENTIALS"):
         main()

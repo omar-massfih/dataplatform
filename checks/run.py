@@ -28,7 +28,8 @@ def check_files(directory: Path) -> list[Path]:
     files: list[Path] = []
     if not directory.is_dir():
         return files
-    for path in sorted(directory.glob("check_*.py")):
+    paths = directory.glob("check_*.py")
+    for path in sorted(paths):
         files.append(path)
     return files
 
@@ -41,7 +42,8 @@ def run_check(path: Path, root: Path) -> int:
 def check_paths(root: Path) -> list[Path]:
     paths: list[Path] = []
     for directory in check_dirs(root):
-        paths.extend(check_files(directory))
+        found = check_files(directory)
+        paths.extend(found)
     return paths
 
 
@@ -65,4 +67,5 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    status = main()
+    raise SystemExit(status)

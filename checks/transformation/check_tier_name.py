@@ -32,14 +32,16 @@ def sql_files(directory: Path) -> list[Path]:
 def model_sql(root: Path) -> list[Path]:
     files: list[Path] = []
     for layer in ("staging", "marts"):
-        files.extend(sql_files(root / "transformation" / "models" / layer))
+        found = sql_files(root / "transformation" / "models" / layer)
+        files.extend(found)
     return files
 
 
 def check_sources(path: Path, root: Path) -> list[check_no_comments.Finding]:
     relative = check_no_comments.rel(path, root)
     try:
-        loaded = yaml.safe_load(path.read_text(encoding="utf-8"))
+        text = path.read_text(encoding="utf-8")
+        loaded = yaml.safe_load(text)
     except (OSError, UnicodeDecodeError, yaml.YAMLError):
         return []
     if not isinstance(loaded, dict):
@@ -53,7 +55,8 @@ def check_sources(path: Path, root: Path) -> list[check_no_comments.Finding]:
             continue
         name = source.get("name")
         if isinstance(name, str) and has_tier_name(name):
-            findings.append(check_no_comments.Finding(relative, 1, MESSAGE))
+            finding = check_no_comments.Finding(relative, 1, MESSAGE)
+            findings.append(finding)
     return findings
 
 
@@ -62,10 +65,12 @@ def check_tree(root: Path) -> list[check_no_comments.Finding]:
     for path in model_sql(root):
         if has_tier_name(path.stem):
             relative = check_no_comments.rel(path, root)
-            findings.append(check_no_comments.Finding(relative, 1, MESSAGE))
+            finding = check_no_comments.Finding(relative, 1, MESSAGE)
+            findings.append(finding)
     sources = root / "transformation" / "models" / "staging" / "sources.yml"
     if sources.is_file():
-        findings.extend(check_sources(sources, root))
+        found = check_sources(sources, root)
+        findings.extend(found)
     return findings
 
 
@@ -80,11 +85,13 @@ def main(argv: list[str] | None = None) -> int:
         root = repo_root()
     findings = check_tree(root)
     for item in findings:
-        print(item.render())
+        line = item.render()
+        print(line)
     if findings:
         return 1
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    status = main()
+    raise SystemExit(status)
