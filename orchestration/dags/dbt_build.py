@@ -49,6 +49,7 @@ with DAG(
     ],
     start_date=START_DATE,
     catchup=False,
+    max_active_runs=1,
     tags=["dbt"],
 ):
     KubernetesPodOperator(

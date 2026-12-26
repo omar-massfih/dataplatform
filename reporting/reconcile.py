@@ -5,24 +5,15 @@ from zipfile import ZipFile
 from sqlalchemy import Column, MetaData, Table, create_engine, select
 from superset import db, security_manager
 from superset.app import create_app
-from superset.commands.chart.importers.v1.utils import import_chart
-from superset.commands.dashboard.importers.v1 import ImportDashboardsCommand
-from superset.commands.dashboard.importers.v1.utils import (
-    find_chart_uuids,
-    import_dashboard,
-    update_id_refs,
-)
-from superset.commands.database.importers.v1.utils import import_database
-from superset.commands.dataset.importers.v1.utils import import_dataset
-from superset.commands.importers.v1.utils import get_contents_from_bundle, load_configs
-from superset.commands.utils import update_chart_config_dataset
-from superset.models.dashboard import Dashboard
 from superset_config import WAREHOUSE_URI
 
 ROOT = Path(__file__).resolve().parent
 
 
 def load_bundle():
+    from superset.commands.dashboard.importers.v1 import ImportDashboardsCommand
+    from superset.commands.importers.v1.utils import get_contents_from_bundle, load_configs
+
     with ZipFile(ROOT / "bundle.zip") as archive:
         contents = get_contents_from_bundle(archive)
     errors = []
@@ -62,6 +53,16 @@ def declared_table(dataset, metadata):
 
 
 def import_assets(configs):
+    from superset.commands.chart.importers.v1.utils import import_chart
+    from superset.commands.dashboard.importers.v1.utils import (
+        find_chart_uuids,
+        import_dashboard,
+        update_id_refs,
+    )
+    from superset.commands.database.importers.v1.utils import import_database
+    from superset.commands.dataset.importers.v1.utils import import_dataset
+    from superset.commands.utils import update_chart_config_dataset
+
     database_ids = {}
     for config in assets(configs, "databases"):
         config["sqlalchemy_uri"] = WAREHOUSE_URI
@@ -92,6 +93,8 @@ def import_assets(configs):
 
 
 def reconcile_public_access(access):
+    from superset.models.dashboard import Dashboard
+
     public = security_manager.find_role("Public")
     if public is None:
         raise RuntimeError("Superset Public role was not initialized")

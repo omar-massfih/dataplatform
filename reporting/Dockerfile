@@ -10,13 +10,16 @@ RUN uv run --frozen --no-dev python generate.py
 FROM apache/superset:6.1.0
 
 USER root
-RUN uv pip install psycopg2-binary==2.9.13 Authlib==1.10.0
+RUN uv pip install psycopg2-binary==2.9.13 Authlib==1.9.0
 
 WORKDIR /app/reporting
 COPY --from=bundle /reporting/bundle.zip /reporting/access.json ./
-COPY superset_config.py reconcile.py start.sh ./
+COPY superset_config.py reconcile.py ./
 
 ENV SUPERSET_CONFIG_PATH=/app/reporting/superset_config.py
 
 USER superset
-CMD ["sh", "/app/reporting/start.sh"]
+CMD superset db upgrade \
+    && superset init \
+    && python /app/reporting/reconcile.py \
+    && exec gunicorn --bind 0.0.0.0:8088 --workers 2 --threads 4 --timeout 60 'superset.app:create_app()'

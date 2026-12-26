@@ -2,7 +2,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Annotated, Literal, Self
 from uuid import NAMESPACE_URL, uuid5
-from zipfile import ZipFile
+from zipfile import ZipFile, ZipInfo
 
 import yaml
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
@@ -290,7 +290,8 @@ def render_bundle(reports: list[Report], output: Path) -> None:
     entries = files.items()
     with ZipFile(output / "bundle.zip", "w") as bundle:
         for path, content in sorted(entries):
-            bundle.writestr(f"reporting/{path}", content)
+            entry = ZipInfo(f"reporting/{path}")
+            bundle.writestr(entry, content)
     manifest = env.get_template("access.json.j2").render(access=access)
     (output / "access.json").write_text(manifest, encoding="utf-8", newline="\n")
 

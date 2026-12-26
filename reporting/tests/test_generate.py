@@ -13,6 +13,8 @@ FIRST = ROOT / "config" / "bysykkel-weather.yaml"
 
 def configurations(output):
     with ZipFile(output / "bundle.zip") as bundle:
+        for entry in bundle.infolist():
+            assert entry.date_time == (1980, 1, 1, 0, 0, 0)
         assets = {}
         for path in bundle.namelist():
             content = bundle.read(path)
