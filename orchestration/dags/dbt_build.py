@@ -4,6 +4,7 @@ from zoneinfo import ZoneInfo
 from airflow.providers.cncf.kubernetes.operators.pod import KubernetesPodOperator
 from airflow.providers.cncf.kubernetes.secret import Secret
 from airflow.sdk import DAG, Asset
+from kubernetes.client import V1LocalObjectReference
 
 START_DATE = datetime.fromisoformat("2026-01-01")
 START_DATE = START_DATE.replace(tzinfo=ZoneInfo("Europe/Oslo"))
@@ -54,8 +55,10 @@ with DAG(
         task_id="dbt_run",
         name="dbt_build",
         namespace="platform",
-        image="ghcr.io/omar-massfih/transformation",
-        image_pull_policy="IfNotPresent",
+        image="ghcr.io/omar-massfih/transformation:main",
+        image_pull_policy="Always",
+        image_pull_secrets=[V1LocalObjectReference(name="ghcr")],
+        env_vars={"REPORTING_READER": "reporting_reader"},
         cmds=["dbt", "build", "--project-dir", ".", "--profiles-dir", "."],
         secrets=[
             POSTGRES_HOST,

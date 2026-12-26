@@ -1,0 +1,17 @@
+table_name: {{ dataset.table }}
+schema: {{ dataset.schema_name }}
+uuid: {{ uuid }}
+database_uuid: {{ database_uuid }}
+version: 1.0.0
+{% if dataset.time_column %}
+main_dttm_col: {{ dataset.time_column }}
+{% endif %}
+columns:
+{% for name, type in dataset.columns.items() %}
+  - column_name: {{ name }}
+    type: {{ type }}
+    is_dttm: {{ (type in ['DATE', 'TIMESTAMP']) | tojson }}
+    filterable: true
+    groupby: true
+{% endfor %}
+metrics: []

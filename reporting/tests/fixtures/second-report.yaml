@@ -1,0 +1,27 @@
+id: sample_hourly
+title: Sample hourly trip totals
+slug: sample-hourly
+dataset:
+  schema_name: reporting
+  table: fct_sample_hourly
+  time_column: day
+  columns:
+    day: DATE
+    trips: BIGINT
+metrics:
+  total:
+    label: Trips
+    sql: SUM(trips)
+charts:
+  trips:
+    title: Trips per day
+    kind: line
+    by: day
+    metrics: [total]
+filters:
+  date:
+    title: Trip date
+    kind: time
+    column: day
+layout:
+  - [trips]

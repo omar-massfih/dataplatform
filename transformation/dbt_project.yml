@@ -16,3 +16,8 @@ models:
     marts:
       +materialized: table
       +schema: marts
+    reporting:
+      +materialized: table
+      +schema: reporting
+      fct_bysykkel_weather_hourly:
+        +post-hook: "{{ reporting_reader() }}"
