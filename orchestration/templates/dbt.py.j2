@@ -58,7 +58,6 @@ with DAG(
         image="ghcr.io/omar-massfih/transformation:main",
         image_pull_policy="Always",
         image_pull_secrets=[V1LocalObjectReference(name="ghcr")],
-        env_vars={"REPORTING_READER": "reporting_reader"},
         cmds=["dbt", "build", "--project-dir", ".", "--profiles-dir", "."],
         secrets=[
             POSTGRES_HOST,
