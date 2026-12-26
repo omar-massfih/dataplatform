@@ -11,4 +11,8 @@ sources:
     schema: weather_transform
     tables:
       - name: weather_observations
+  - name: trips_transform
+    schema: trips_transform
+    tables:
+      - name: trips
 
