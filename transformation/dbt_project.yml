@@ -19,5 +19,4 @@ models:
     reporting:
       +materialized: table
       +schema: reporting
-      fct_bysykkel_weather_hourly:
-        +post-hook: "{{ reporting_reader() }}"
+      +post-hook: "{{ reporting_reader() }}"

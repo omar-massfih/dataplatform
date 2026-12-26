@@ -35,8 +35,8 @@ Transform selects the latest loaded row for each primary key. It merges that row
 
 Add a YAML file to `reporting/config/` and run `uv run --directory reporting python generate.py`.
 Keep report and chart IDs stable when changing titles, layout, or slugs.
-Add a dbt model under `transformation/models/reporting/` if needed and opt it into
-the `reporting_reader()` post-hook in `dbt_project.yml` to approve warehouse access.
+Add a dbt model under `transformation/models/reporting/` if needed.
+Models in that layer are approved for the read-only warehouse connection.
 
 Reports default to private. To retire a public report, deploy it with
 `public: false` before removing the YAML. Superset reapplies the definitions
