@@ -179,12 +179,13 @@ def scan_quoted(
         if escape and char == "\\" and quote == '"':
             index += 2
             continue
-        if char == quote:
-            if doubled and index + 1 < length and line[index + 1] == quote:
-                index += 2
-                continue
-            return index + 1
-        index += 1
+        if char != quote:
+            index += 1
+            continue
+        if doubled and index + 1 < length and line[index + 1] == quote:
+            index += 2
+            continue
+        return index + 1
     return length
 
 
@@ -196,11 +197,13 @@ def hash_comment_index(line: str, require_word_boundary: bool) -> int | None:
         if char in {"'", '"'}:
             index = scan_quoted(line, index, char, True, char == "'")
             continue
-        if char == "#":
-            if not require_word_boundary:
-                return index
-            if index == 0 or line[index - 1].isspace():
-                return index
+        if char != "#":
+            index += 1
+            continue
+        if not require_word_boundary:
+            return index
+        if index == 0 or line[index - 1].isspace():
+            return index
         index += 1
     return None
 
@@ -246,6 +249,12 @@ def line_indent(line: str) -> int:
     return len(line) - len(stripped)
 
 
+def opened_block_indent(indent: int, parent_indent: int, block_indent: int | None) -> int | None:
+    if indent > parent_indent:
+        return indent
+    return block_indent
+
+
 def check_yaml(path: Path, root: Path, text: str) -> list[Finding]:
     findings: list[Finding] = []
     relative = rel(path, root)
@@ -254,20 +263,17 @@ def check_yaml(path: Path, root: Path, text: str) -> list[Finding]:
     pending_block = False
     parent_indent = 0
     for line_no, line in enumerate(lines, start=1):
+        if pending_block and line.strip() == "":
+            continue
         if pending_block:
-            if line.strip() == "":
-                continue
             indent = line_indent(line)
-            if indent > parent_indent:
-                block_indent = indent
-                pending_block = False
-            else:
-                pending_block = False
+            pending_block = False
+            block_indent = opened_block_indent(indent, parent_indent, block_indent)
+        if block_indent is not None and line.strip() == "":
+            continue
+        if block_indent is not None and line_indent(line) >= block_indent:
+            continue
         if block_indent is not None:
-            if line.strip() == "":
-                continue
-            if line_indent(line) >= block_indent:
-                continue
             block_indent = None
         index = hash_comment_index(line, True)
         if index is not None:
@@ -282,76 +288,110 @@ def check_yaml(path: Path, root: Path, text: str) -> list[Finding]:
     return findings
 
 
+def toml_comment_index(
+    line: str,
+    in_basic: bool,
+    in_literal: bool,
+    in_multi_basic: bool,
+    in_multi_literal: bool,
+) -> tuple[int | None, bool, bool, bool, bool]:
+    index = 0
+    while index < len(line):
+        if in_multi_basic and line.startswith('"""', index):
+            in_multi_basic = False
+            index += 3
+            continue
+        if in_multi_basic and line[index] == "\\":
+            index += 2
+            continue
+        if in_multi_basic:
+            index += 1
+            continue
+        if in_multi_literal and line.startswith("'''", index):
+            in_multi_literal = False
+            index += 3
+            continue
+        if in_multi_literal:
+            index += 1
+            continue
+        if in_basic and line[index] == "\\":
+            index += 2
+            continue
+        if in_basic and line[index] == '"':
+            in_basic = False
+            index += 1
+            continue
+        if in_basic:
+            index += 1
+            continue
+        if in_literal and line[index] == "'":
+            in_literal = False
+            index += 1
+            continue
+        if in_literal:
+            index += 1
+            continue
+        if line.startswith('"""', index):
+            in_multi_basic = True
+            index += 3
+            continue
+        if line.startswith("'''", index):
+            in_multi_literal = True
+            index += 3
+            continue
+        if line[index] == '"':
+            in_basic = True
+            index += 1
+            continue
+        if line[index] == "'":
+            in_literal = True
+            index += 1
+            continue
+        if line[index] == "#":
+            return index, in_basic, in_literal, in_multi_basic, in_multi_literal
+        index += 1
+    return None, in_basic, in_literal, in_multi_basic, in_multi_literal
+
+
 def check_toml(path: Path, root: Path, text: str) -> list[Finding]:
     findings: list[Finding] = []
     relative = rel(path, root)
     lines = text.splitlines()
     line_no = 1
-    index = 0
     in_basic = False
     in_literal = False
     in_multi_basic = False
     in_multi_literal = False
     while line_no <= len(lines):
         line = lines[line_no - 1]
-        while index < len(line):
-            if in_multi_basic:
-                if line.startswith('"""', index):
-                    in_multi_basic = False
-                    index += 3
-                    continue
-                if line[index] == "\\":
-                    index += 2
-                    continue
-                index += 1
-                continue
-            if in_multi_literal:
-                if line.startswith("'''", index):
-                    in_multi_literal = False
-                    index += 3
-                    continue
-                index += 1
-                continue
-            if in_basic:
-                if line[index] == "\\":
-                    index += 2
-                    continue
-                if line[index] == '"':
-                    in_basic = False
-                index += 1
-                continue
-            if in_literal:
-                if line[index] == "'":
-                    in_literal = False
-                index += 1
-                continue
-            if line.startswith('"""', index):
-                in_multi_basic = True
-                index += 3
-                continue
-            if line.startswith("'''", index):
-                in_multi_literal = True
-                index += 3
-                continue
-            if line[index] == '"':
-                in_basic = True
-                index += 1
-                continue
-            if line[index] == "'":
-                in_literal = True
-                index += 1
-                continue
-            if line[index] == "#":
-                finding = Finding(relative, line_no, "comment is forbidden")
-                findings.append(finding)
-                break
-            index += 1
+        found = toml_comment_index(line, in_basic, in_literal, in_multi_basic, in_multi_literal)
+        index, in_basic, in_literal, in_multi_basic, in_multi_literal = found
+        if index is not None:
+            finding = Finding(relative, line_no, "comment is forbidden")
+            findings.append(finding)
         line_no += 1
-        index = 0
         if not in_multi_basic and not in_multi_literal:
             in_basic = False
             in_literal = False
     return findings
+
+
+def skip_line(text: str, index: int) -> int:
+    length = len(text)
+    while index < length and text[index] != "\n":
+        index += 1
+    return index
+
+
+def skip_block_comment(text: str, index: int, line_no: int) -> tuple[int, int]:
+    length = len(text)
+    while index < length:
+        if text[index] == "\n":
+            line_no += 1
+        if text[index] == "*" and index + 1 < length and text[index + 1] == "/":
+            return index + 2, line_no
+        index += 1
+    return index, line_no
 
 
 def check_sql(path: Path, root: Path, text: str) -> list[Finding]:
@@ -374,34 +414,38 @@ def check_sql(path: Path, root: Path, text: str) -> list[Finding]:
             line_no += 1
             index += 1
             continue
+        if in_block and char == "*" and nxt == "/":
+            in_block = False
+            index += 2
+            continue
         if in_block:
-            if char == "*" and nxt == "/":
-                in_block = False
-                index += 2
-                continue
             index += 1
             continue
+        if in_jinja and char == "#" and nxt == "}":
+            in_jinja = False
+            index += 2
+            continue
         if in_jinja:
-            if char == "#" and nxt == "}":
-                in_jinja = False
-                index += 2
-                continue
+            index += 1
+            continue
+        if in_single and char == "'" and nxt == "'":
+            index += 2
+            continue
+        if in_single and char == "'":
+            in_single = False
             index += 1
             continue
         if in_single:
-            if char == "'" and nxt == "'":
-                index += 2
-                continue
-            if char == "'":
-                in_single = False
+            index += 1
+            continue
+        if in_double and char == '"' and nxt == '"':
+            index += 2
+            continue
+        if in_double and char == '"':
+            in_double = False
             index += 1
             continue
         if in_double:
-            if char == '"' and nxt == '"':
-                index += 2
-                continue
-            if char == '"':
-                in_double = False
             index += 1
             continue
         if char == "'":
@@ -415,8 +459,7 @@ def check_sql(path: Path, root: Path, text: str) -> list[Finding]:
         if char == "-" and nxt == "-":
             finding = Finding(relative, line_no, "comment is forbidden")
             findings.append(finding)
-            while index < length and text[index] != "\n":
-                index += 1
+            index = skip_line(text, index)
             continue
         if char == "/" and nxt == "*":
             finding = Finding(relative, line_no, "comment is forbidden")
@@ -451,12 +494,14 @@ def check_json(path: Path, root: Path, text: str) -> list[Finding]:
             line_no += 1
             index += 1
             continue
+        if in_string and char == "\\":
+            index += 2
+            continue
+        if in_string and char == '"':
+            in_string = False
+            index += 1
+            continue
         if in_string:
-            if char == "\\":
-                index += 2
-                continue
-            if char == '"':
-                in_string = False
             index += 1
             continue
         if char == '"':
@@ -466,20 +511,12 @@ def check_json(path: Path, root: Path, text: str) -> list[Finding]:
         if char == "/" and nxt == "/":
             finding = Finding(relative, line_no, "comment is forbidden")
             findings.append(finding)
-            while index < length and text[index] != "\n":
-                index += 1
+            index = skip_line(text, index)
             continue
         if char == "/" and nxt == "*":
             finding = Finding(relative, line_no, "comment is forbidden")
             findings.append(finding)
-            index += 2
-            while index < length:
-                if text[index] == "\n":
-                    line_no += 1
-                if text[index] == "*" and index + 1 < length and text[index + 1] == "/":
-                    index += 2
-                    break
-                index += 1
+            index, line_no = skip_block_comment(text, index, line_no)
             continue
         index += 1
     return findings
@@ -525,9 +562,9 @@ def classify(path: Path) -> str | None:
         return "json"
     if suffix in HASH_SUFFIXES or name.endswith(".env.example"):
         return "hash"
+    if name in {".gitignore", ".dockerignore"}:
+        return "gitignore"
     if name in HASH_NAMES or name.startswith(".env"):
-        if name in {".gitignore", ".dockerignore"}:
-            return "gitignore"
         return "hash"
     if name in DOCKER_NAMES or name.startswith("Dockerfile"):
         return "docker"
@@ -542,9 +579,9 @@ def is_markdown(path: Path) -> bool:
 
 def check_file(path: Path, root: Path) -> list[Finding]:
     relative = rel(path, root)
+    if is_markdown(path) and relative in ALLOWED_MARKDOWN:
+        return []
     if is_markdown(path):
-        if relative in ALLOWED_MARKDOWN:
-            return []
         return [Finding(relative, 1, "markdown file is not allowed")]
     kind = classify(path)
     if kind is None:

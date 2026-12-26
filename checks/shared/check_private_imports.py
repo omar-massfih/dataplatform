@@ -46,11 +46,12 @@ class PrivateImportVisitor(ast.NodeVisitor):
     def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
         if module_is_private(node.module):
             self.add(node)
-        else:
-            for alias in node.names:
-                if alias.name != "*" and is_private(alias.name):
-                    self.add(node)
-                    break
+            self.generic_visit(node)
+            return
+        for alias in node.names:
+            if alias.name != "*" and is_private(alias.name):
+                self.add(node)
+                break
         self.generic_visit(node)
 
 

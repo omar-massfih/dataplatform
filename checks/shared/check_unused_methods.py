@@ -32,6 +32,14 @@ def is_fixture(node: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
     return any(decorator_name(decorator) == "fixture" for decorator in node.decorator_list)
 
 
+def is_validator(node: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    for decorator in node.decorator_list:
+        name = decorator_name(decorator)
+        if name in {"field_validator", "model_validator"}:
+            return True
+    return False
+
+
 def is_ignored(name: str, method: bool, fixture: bool) -> bool:
     if fixture or name.startswith("test_") or is_dunder(name):
         return True
@@ -70,7 +78,7 @@ class DefinitionVisitor(ast.NodeVisitor):
     def add(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
         method = self.class_depth > 0
         fixture = is_fixture(node)
-        if is_ignored(node.name, method, fixture):
+        if is_validator(node) or is_ignored(node.name, method, fixture):
             return
         definition = Definition(self.path, node.lineno, node.name, method)
         self.definitions.append(definition)

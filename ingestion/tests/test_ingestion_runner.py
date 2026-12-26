@@ -12,7 +12,8 @@ from pydantic import ValidationError
 
 from extract import extracted_items, read_extracted_item
 from main import main
-from manifest import Source, load_manifest
+from manifest import load_manifest, open_source
+from sources import Source
 from warehouse import WarehouseError
 
 ROWS = [{"date": "2026-05-17", "local_name": "Syttende mai"}]
@@ -151,7 +152,8 @@ def test_main_extracts_loads_and_transforms_one_manifest(
     path = write_manifest(tmp_path, "holidays.yaml", text)
     set_argv(monkeypatch, path)
     main()
-    source = load_manifest(path)
+    loaded = load_manifest(path)
+    source = open_source(loaded)
     files = listed_files(source)
     assert len(files) == 1
     assert extracted_rows(files[0]) == ROWS
@@ -174,8 +176,10 @@ def test_main_extracts_loads_and_transforms_several_manifests(
     second = write_manifest(tmp_path, "weather.yaml", weather_text)
     set_argv(monkeypatch, first, second)
     main()
-    holidays_source = load_manifest(first)
-    weather_source = load_manifest(second)
+    holidays_loaded = load_manifest(first)
+    weather_loaded = load_manifest(second)
+    holidays_source = open_source(holidays_loaded)
+    weather_source = open_source(weather_loaded)
     holidays_files = listed_files(holidays_source)
     weather_files = listed_files(weather_source)
     assert len(holidays_files) == 1
@@ -219,7 +223,8 @@ def test_main_fetch_failure_is_a_dlt_error(
     set_argv(monkeypatch, path)
     with pytest.raises(DltException):
         main()
-    source = load_manifest(path)
+    loaded = load_manifest(path)
+    source = open_source(loaded)
     assert listed_files(source) == []
 
 
@@ -248,7 +253,8 @@ def test_main_missing_credentials_is_a_warehouse_error(
     set_argv(monkeypatch, path)
     with pytest.raises(WarehouseError, match="DESTINATION__POSTGRES__CREDENTIALS"):
         main()
-    source = load_manifest(path)
+    loaded = load_manifest(path)
+    source = open_source(loaded)
     files = listed_files(source)
     assert len(files) == 1
     assert extracted_rows(files[0]) == ROWS

@@ -1,18 +1,10 @@
-from collections.abc import Callable, Iterator
-from functools import partial
-from typing import Annotated, Literal, cast
+from typing import Annotated, Literal, Self, cast
 
-import gcsfs
 import yaml
-from dlt.sources import DltResource, DltSource
-from dlt.sources.filesystem import filesystem, read_csv
-from dlt.sources.rest_api import rest_api_source
 from dlt.sources.rest_api.typing import RESTAPIConfig
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, field_validator, model_validator
 
-
-class ManifestError(Exception):
-    pass
+from sources import Source, open_filesystem_source, open_rest_source
 
 
 class _Metadata(BaseModel):
@@ -36,12 +28,106 @@ class _FilesystemSpec(BaseModel):
     primary_key: list[str] = Field(min_length=1)
 
 
+class _RestClient(BaseModel):
+    model_config = ConfigDict(
+        extra="allow",
+        str_strip_whitespace=True,
+        str_min_length=1,
+    )
+    base_url: str
+
+
+class _RestDefaults(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    table_name: str | None = None
+    primary_key: str | list[str] | None = None
+
+
+class _RestResource(BaseModel):
+    model_config = ConfigDict(
+        extra="allow",
+        str_strip_whitespace=True,
+        str_min_length=1,
+    )
+    name: str
+    endpoint: str | dict[str, object] | None = None
+    table_name: str | None = None
+    primary_key: str | list[str] | None = None
+
+
+class _RestSpec(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    client: _RestClient
+    resources: list[_RestResource | str] = Field(min_length=1)
+    resource_defaults: _RestDefaults | None = None
+
+    @field_validator("resources")
+    @classmethod
+    def strip_resource_names(
+        cls, resources: list[_RestResource | str]
+    ) -> list[_RestResource | str]:
+        cleaned: list[_RestResource | str] = []
+        for resource in resources:
+            if not isinstance(resource, str):
+                cleaned.append(resource)
+                continue
+            name = resource.strip()
+            if not name:
+                raise ValueError("expected a resource name")
+            cleaned.append(name)
+        return cleaned
+
+    @model_validator(mode="after")
+    def require_table_keys(self) -> Self:
+        self.table_keys()
+        return self
+
+    def table_keys(self) -> dict[str, list[str]]:
+        keys: dict[str, list[str]] = {}
+        for resource in self.resources:
+            table_name = self._table_name(resource)
+            keys[table_name] = self._primary_key(resource)
+        return keys
+
+    def _table_name(self, resource: _RestResource | str) -> str:
+        if isinstance(resource, str):
+            return resource
+        if resource.table_name:
+            return resource.table_name
+        if self.resource_defaults and self.resource_defaults.table_name:
+            return self.resource_defaults.table_name
+        return resource.name
+
+    def _primary_key(self, resource: _RestResource | str) -> list[str]:
+        primary_key = None
+        if not isinstance(resource, str):
+            primary_key = resource.primary_key
+        if primary_key is None and self.resource_defaults:
+            primary_key = self.resource_defaults.primary_key
+        if primary_key is None:
+            raise ValueError("expected a primary key")
+        if isinstance(primary_key, str):
+            return self._single_key(primary_key)
+        if not primary_key:
+            raise ValueError("expected a primary key")
+        cleaned: list[str] = []
+        for column in primary_key:
+            cleaned.append(self._single_key(column)[0])
+        return cleaned
+
+    def _single_key(self, primary_key: str) -> list[str]:
+        key = primary_key.strip()
+        if not key:
+            raise ValueError("expected a primary key")
+        return [key]
+
+
 class _RestManifest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     apiVersion: Literal["ingestion.dataplatform/v1"]
     kind: Literal["RestApi"]
     metadata: _Metadata
-    spec: dict[str, object]
+    spec: _RestSpec
 
 
 class _FilesystemManifest(BaseModel):
@@ -56,82 +142,23 @@ _Manifest = Annotated[_RestManifest | _FilesystemManifest, Field(discriminator="
 _MANIFEST = TypeAdapter(_Manifest)
 
 
-class Source:
-    def __init__(
-        self,
-        name: str,
-        keys: dict[str, list[str]],
-        read: Callable[[], Iterator[tuple[str, list[dict]]]],
-    ) -> None:
-        self.name = name
-        self._keys = keys
-        self._read = read
-
-    def records(self) -> Iterator[tuple[str, list[dict]]]:
-        return self._read()
-
-    def key(self, table: str) -> list[str]:
-        return list(self._keys[table])
-
-
-def load_manifest(path: str) -> Source:
+def load_manifest(path: str) -> _RestManifest | _FilesystemManifest:
     with open(path, encoding="utf-8") as handle:
         doc = yaml.safe_load(handle)
-    manifest = _MANIFEST.validate_python(doc)
+    return _MANIFEST.validate_python(doc)
+
+
+def open_source(manifest: _RestManifest | _FilesystemManifest) -> Source:
     if isinstance(manifest, _RestManifest):
-        name = manifest.metadata.name
-        spec = cast(RESTAPIConfig, manifest.spec)
-        source = rest_api_source(spec)
-        keys = _rest_keys(source, name)
-        read = partial(_read_rest, spec)
-        return Source(name, keys, read)
+        dumped = manifest.spec.model_dump(exclude_none=True)
+        spec = cast(RESTAPIConfig, dumped)
+        keys = manifest.spec.table_keys()
+        return open_rest_source(manifest.metadata.name, spec, keys)
     spec = manifest.spec
-    read = partial(_read_filesystem, spec.bucket_url, spec.file_glob, spec.table_name)
-    return Source(
-        name=manifest.metadata.name,
-        keys={spec.table_name: spec.primary_key},
-        read=read,
+    return open_filesystem_source(
+        manifest.metadata.name,
+        spec.bucket_url,
+        spec.file_glob,
+        spec.table_name,
+        spec.primary_key,
     )
-
-
-def _rest_keys(source: DltSource, name: str) -> dict[str, list[str]]:
-    keys: dict[str, list[str]] = {}
-    for resource in source.resources.values():
-        table_name = resource.table_name
-        if not isinstance(table_name, str):
-            raise ManifestError(f"{name}: expected a table name")
-        keys[table_name] = _resource_key(resource, name)
-    return keys
-
-
-def _resource_key(resource: DltResource, name: str) -> list[str]:
-    schema = resource.compute_table_schema()
-    columns = schema.get("columns", {})
-    key: list[str] = []
-    for column_name, column in columns.items():
-        if column.get("primary_key"):
-            key.append(column_name)
-    if not key:
-        raise ManifestError(f"{name}: expected a primary key")
-    return key
-
-
-def _read_rest(spec: RESTAPIConfig) -> Iterator[tuple[str, list[dict]]]:
-    source = rest_api_source(spec)
-    for resource in source.resources.values():
-        yield cast(str, resource.table_name), list(resource)
-
-
-def _read_filesystem(
-    bucket_url: str, file_glob: str, table_name: str
-) -> Iterator[tuple[str, list[dict]]]:
-    if bucket_url.startswith("gs://") or bucket_url.startswith("gcs://"):
-        files = filesystem(
-            bucket_url=bucket_url,
-            file_glob=file_glob,
-            credentials=gcsfs.GCSFileSystem(token="anon"),
-        )
-        rows = files | read_csv()
-    else:
-        rows = filesystem(bucket_url=bucket_url, file_glob=file_glob) | read_csv()
-    yield table_name, list(rows)

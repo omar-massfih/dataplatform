@@ -313,14 +313,18 @@ def station_staging_rows(dbname: str) -> list[tuple[str, str]]:
     return staged
 
 
+def description_columns(cursor) -> list[str]:
+    columns = []
+    for item in cursor.description:
+        columns.append(item[0])
+    return columns
+
+
 def station_staging_columns(dbname: str) -> list[str]:
     with connect(dbname) as conn:
         with conn.cursor() as cursor:
             cursor.execute("select * from staging.stg_stations__stations")
-            columns = []
-            for item in cursor.description:
-                columns.append(item[0])
-    return columns
+            return description_columns(cursor)
 
 
 def dim_station_row(dbname: str) -> tuple[object, ...]:
@@ -360,10 +364,7 @@ def dim_station_columns(dbname: str) -> list[str]:
     with connect(dbname) as conn:
         with conn.cursor() as cursor:
             cursor.execute("select * from marts.dim_station")
-            columns = []
-            for item in cursor.description:
-                columns.append(item[0])
-    return columns
+            return description_columns(cursor)
 
 
 def weather_staging_rows(dbname: str) -> list[tuple[str, str]]:
@@ -385,10 +386,7 @@ def weather_staging_columns(dbname: str) -> list[str]:
     with connect(dbname) as conn:
         with conn.cursor() as cursor:
             cursor.execute("select * from staging.stg_weather__weather_observations")
-            columns = []
-            for item in cursor.description:
-                columns.append(item[0])
-    return columns
+            return description_columns(cursor)
 
 
 def fct_weather_row(dbname: str) -> tuple[object, ...]:
@@ -424,10 +422,7 @@ def fct_weather_columns(dbname: str) -> list[str]:
     with connect(dbname) as conn:
         with conn.cursor() as cursor:
             cursor.execute("select * from marts.fct_weather")
-            columns = []
-            for item in cursor.description:
-                columns.append(item[0])
-    return columns
+            return description_columns(cursor)
 
 
 def fct_weather_count(dbname: str) -> int:

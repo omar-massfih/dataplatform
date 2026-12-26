@@ -7,7 +7,8 @@ import pytest
 from dlt.common.exceptions import DltException
 
 from extract import extract, extracted_items, read_extracted_item
-from manifest import Source, load_manifest
+from manifest import load_manifest, open_source
+from sources import Source
 
 ROWS = [{"date": "2026-05-17", "local_name": "Syttende mai"}]
 
@@ -103,7 +104,8 @@ def extracted_rows(item: dict) -> list[dict]:
 def test_extracts_records_as_parquet(tmp_path: Path, holidays_api: str, s3_bucket: None) -> None:
     text = manifest(holidays_api)
     path = write_manifest(tmp_path, text)
-    source = load_manifest(path)
+    loaded = load_manifest(path)
+    source = open_source(loaded)
     extract(source)
     files = listed_files(source)
     assert len(files) == 2
@@ -116,7 +118,8 @@ def test_second_extract_appends_new_files(
 ) -> None:
     text = manifest(holidays_api)
     path = write_manifest(tmp_path, text)
-    source = load_manifest(path)
+    loaded = load_manifest(path)
+    source = open_source(loaded)
     extract(source)
     first = []
     for file in listed_files(source):
@@ -133,7 +136,8 @@ def test_second_extract_appends_new_files(
 def test_fetch_failure_is_a_dlt_error(tmp_path: Path, missing_api: str, s3_bucket: None) -> None:
     text = manifest(missing_api)
     path = write_manifest(tmp_path, text)
-    source = load_manifest(path)
+    loaded = load_manifest(path)
+    source = open_source(loaded)
     with pytest.raises(DltException):
         extract(source)
     assert listed_files(source) == []
@@ -145,6 +149,7 @@ def test_missing_bucket_url_is_a_dlt_error(
     monkeypatch.delenv("DESTINATION__FILESYSTEM__BUCKET_URL", raising=False)
     text = manifest(holidays_api)
     path = write_manifest(tmp_path, text)
-    source = load_manifest(path)
+    loaded = load_manifest(path)
+    source = open_source(loaded)
     with pytest.raises(DltException):
         extract(source)

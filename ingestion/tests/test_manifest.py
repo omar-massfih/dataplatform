@@ -8,7 +8,7 @@ import yaml
 from dlt.common.exceptions import DltException
 from pydantic import ValidationError
 
-from manifest import ManifestError, load_manifest
+from manifest import load_manifest, open_source
 
 VALID = """
 apiVersion: ingestion.dataplatform/v1
@@ -35,7 +35,8 @@ def write_manifest(tmp_path: Path, text: str) -> str:
 
 def test_load_manifest_returns_a_source(tmp_path: Path) -> None:
     path = write_manifest(tmp_path, VALID)
-    source = load_manifest(path)
+    manifest = load_manifest(path)
+    source = open_source(manifest)
     assert source.name == "holidays"
 
 
@@ -45,13 +46,14 @@ def test_key_reads_resource_primary_key(tmp_path: Path) -> None:
         "        path: PublicHolidays/2026/NO\n      primary_key: [date]\n",
     )
     path = write_manifest(tmp_path, text)
-    source = load_manifest(path)
+    manifest = load_manifest(path)
+    source = open_source(manifest)
     assert source.key("public_holidays") == ["date"]
 
 
-def test_missing_primary_key_is_a_manifest_error(tmp_path: Path) -> None:
+def test_missing_primary_key_is_a_validation_error(tmp_path: Path) -> None:
     text = VALID.replace("  resource_defaults:\n    primary_key: [date, local_name]\n", "")
-    with pytest.raises(ManifestError):
+    with pytest.raises(ValidationError):
         path = write_manifest(tmp_path, text)
         load_manifest(path)
 
@@ -108,8 +110,8 @@ def test_missing_required_fields_are_validation_errors(tmp_path: Path, text: str
         ),
     ],
 )
-def test_invalid_spec_is_a_dlt_error(tmp_path: Path, text: str) -> None:
-    with pytest.raises(DltException):
+def test_invalid_spec_is_a_validation_error(tmp_path: Path, text: str) -> None:
+    with pytest.raises(ValidationError):
         path = write_manifest(tmp_path, text)
         load_manifest(path)
 
@@ -137,7 +139,8 @@ def test_dlt_resource_hints_in_spec_are_accepted(tmp_path: Path) -> None:
         "      primary_key: [date]\n",
     )
     path = write_manifest(tmp_path, text)
-    source = load_manifest(path)
+    manifest = load_manifest(path)
+    source = open_source(manifest)
     assert source.name == "holidays"
 
 
@@ -211,7 +214,8 @@ def missing_api() -> Iterator[str]:
 def test_records_yields_table_rows(tmp_path: Path, holidays_api: str) -> None:
     text = VALID.replace("https://date.nager.at/api/v3/", holidays_api)
     path = write_manifest(tmp_path, text)
-    source = load_manifest(path)
+    manifest = load_manifest(path)
+    source = open_source(manifest)
     yielded = source.records()
     records = list(yielded)
     assert records == [("public_holidays", [{"date": "2026-05-17", "localName": "Syttende mai"}])]
@@ -239,7 +243,8 @@ spec:
         path: PublicHolidays/2027/NO
 """
     path = write_manifest(tmp_path, text)
-    source = load_manifest(path)
+    manifest = load_manifest(path)
+    source = open_source(manifest)
     rows = [{"date": "2026-05-17", "localName": "Syttende mai"}]
     yielded = source.records()
     records = list(yielded)
@@ -252,7 +257,8 @@ spec:
 def test_records_fetch_failure_is_a_dlt_error(tmp_path: Path, missing_api: str) -> None:
     text = VALID.replace("https://date.nager.at/api/v3/", missing_api)
     path = write_manifest(tmp_path, text)
-    source = load_manifest(path)
+    manifest = load_manifest(path)
+    source = open_source(manifest)
     with pytest.raises(DltException):
         records = source.records()
         list(records)
@@ -281,7 +287,8 @@ def test_load_filesystem_manifest_returns_a_source(tmp_path: Path) -> None:
     bucket_url = tmp_path.as_uri()
     text = filesystem_manifest(bucket_url)
     path = write_manifest(tmp_path, text)
-    source = load_manifest(path)
+    manifest = load_manifest(path)
+    source = open_source(manifest)
     assert source.name == "trips"
     assert source.key("trips") == ["started_at", "start_station_id", "end_station_id"]
 
@@ -330,7 +337,8 @@ def test_filesystem_records_yields_csv_rows(tmp_path: Path) -> None:
     bucket_url = files.as_uri()
     text = filesystem_manifest(bucket_url)
     path = write_manifest(tmp_path, text)
-    source = load_manifest(path)
+    manifest = load_manifest(path)
+    source = open_source(manifest)
     yielded = source.records()
     records = list(yielded)
     assert records == [
@@ -360,7 +368,8 @@ def test_filesystem_records_reads_matching_csv_files(tmp_path: Path) -> None:
     bucket_url = files.as_uri()
     text = filesystem_manifest(bucket_url)
     path = write_manifest(tmp_path, text)
-    source = load_manifest(path)
+    manifest = load_manifest(path)
+    source = open_source(manifest)
     yielded = source.records()
     records = list(yielded)
     assert len(records) == 1

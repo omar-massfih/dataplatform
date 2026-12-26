@@ -2,7 +2,7 @@ import dlt
 from dlt.sources import DltResource
 
 from load import LOAD_TIMESTAMP_COLUMN, loaded_tables
-from manifest import Source
+from sources import Source
 from warehouse import write_dataset
 
 VALID_FROM_COLUMN = "valid_from"
