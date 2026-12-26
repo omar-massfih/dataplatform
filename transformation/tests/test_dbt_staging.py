@@ -814,4 +814,3 @@ def test_fct_trips_drops_closed_trip_versions(tmp_path: Path, postgres_db: str) 
     )
     assert fct_trips_count(postgres_db) == 1
     assert fct_trips_row(postgres_db) == current
-
