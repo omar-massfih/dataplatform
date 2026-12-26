@@ -19,4 +19,3 @@ models:
     reporting:
       +materialized: table
       +schema: reporting
-      +post-hook: "{{ reporting_reader() }}"
