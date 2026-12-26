@@ -49,6 +49,22 @@ FCT_WEATHER_COLUMNS = [
     "wind_speed",
 ]
 FCT_WEATHER_ROW = ("SN18700:0", "2026-06-01T00:00:00+00:00", "2026-06-01", 7.2, 0.4, 3.1)
+FCT_TRIPS_COLUMNS = [
+    "started_at",
+    "ended_at",
+    "date",
+    "start_station_id",
+    "end_station_id",
+    "duration",
+]
+FCT_TRIPS_ROW = (
+    "2026-01-01T04:25:39.455000+00:00",
+    "2026-01-01T04:57:05.795000+00:00",
+    "2026-01-01",
+    "463",
+    "457",
+    1886,
+)
 STATION_COLUMNS = [
     "station_id",
     "name",
@@ -231,7 +247,9 @@ def insert_holiday(dbname: str, date: str, local_name: str, valid_to: str | None
         conn.commit()
 
 
-def insert_station(dbname: str, name: str, valid_to: str | None = None) -> None:
+def insert_station(
+    dbname: str, name: str, valid_to: str | None = None, station_id: str = "6026"
+) -> None:
     with connect(dbname) as conn:
         with conn.cursor() as cursor:
             cursor.execute(
@@ -240,7 +258,7 @@ def insert_station(dbname: str, name: str, valid_to: str | None = None) -> None:
                 "is_virtual_station, lat, lon, valid_from, valid_to) "
                 "values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
                 (
-                    "6026",
+                    station_id,
                     name,
                     "Testveien 1",
                     12,
@@ -519,6 +537,57 @@ def trip_staging_columns(dbname: str) -> list[str]:
             return description_columns(cursor)
 
 
+def seed_trip_stations(dbname: str) -> None:
+    insert_station(dbname, "Schous plass trikkestopp", station_id="463")
+    insert_station(dbname, "Trondheimsveien", station_id="457")
+
+
+def fct_trips_row(dbname: str) -> tuple[object, ...]:
+    with connect(dbname) as conn:
+        with conn.cursor() as cursor:
+            cursor.execute(
+                "select started_at, ended_at, date, start_station_id, "
+                "end_station_id, duration from marts.fct_trips "
+                "order by started_at, start_station_id, end_station_id"
+            )
+            row = cursor.fetchone()
+    if row is None:
+        raise AssertionError("marts.fct_trips")
+    (
+        started_at,
+        ended_at,
+        date,
+        start_station_id,
+        end_station_id,
+        duration,
+    ) = row
+    return (
+        started_at.isoformat(),
+        ended_at.isoformat(),
+        str(date),
+        str(start_station_id),
+        str(end_station_id),
+        duration,
+    )
+
+
+def fct_trips_columns(dbname: str) -> list[str]:
+    with connect(dbname) as conn:
+        with conn.cursor() as cursor:
+            cursor.execute("select * from marts.fct_trips")
+            return description_columns(cursor)
+
+
+def fct_trips_count(dbname: str) -> int:
+    with connect(dbname) as conn:
+        with conn.cursor() as cursor:
+            cursor.execute("select count(*) from marts.fct_trips")
+            row = cursor.fetchone()
+    if row is None:
+        raise AssertionError("marts.fct_trips")
+    return int(row[0])
+
+
 def fct_weather_count(dbname: str) -> int:
     with connect(dbname) as conn:
         with conn.cursor() as cursor:
@@ -715,3 +784,33 @@ def test_staging_drops_closed_trip_versions(tmp_path: Path, postgres_db: str) ->
     run_dbt(tmp_path)
     current = [("2026-01-01T04:25:39.455000+00:00", 463, 457, 1900)]
     assert trip_staging_rows(postgres_db) == current
+
+
+def test_fct_trips_joins_dim_date_and_dim_station(tmp_path: Path, postgres_db: str) -> None:
+    seed_current_rows(postgres_db)
+    seed_trip_stations(postgres_db)
+    run_dbt(tmp_path)
+    assert fct_trips_count(postgres_db) == 1
+    assert fct_trips_row(postgres_db) == FCT_TRIPS_ROW
+    assert fct_trips_columns(postgres_db) == FCT_TRIPS_COLUMNS
+
+
+def test_fct_trips_drops_closed_trip_versions(tmp_path: Path, postgres_db: str) -> None:
+    create_transform_tables(postgres_db)
+    insert_holiday(postgres_db, "2026-05-17", "Syttende mai")
+    insert_station(postgres_db, "Test station")
+    insert_weather(postgres_db)
+    insert_trip(postgres_db, 1886, CLOSED_TO)
+    insert_trip(postgres_db, 1900)
+    seed_trip_stations(postgres_db)
+    run_dbt(tmp_path)
+    current = (
+        "2026-01-01T04:25:39.455000+00:00",
+        "2026-01-01T04:57:05.795000+00:00",
+        "2026-01-01",
+        "463",
+        "457",
+        1900,
+    )
+    assert fct_trips_count(postgres_db) == 1
+    assert fct_trips_row(postgres_db) == current
