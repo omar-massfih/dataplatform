@@ -20,7 +20,8 @@ def check_tree(root: Path) -> list[check_no_comments.Finding]:
     for path in check_no_comments.iter_files(models):
         relative = check_no_comments.rel(path, root)
         parts = Path(relative).parts
-        if path.suffix.lower() == ".sql" and len(parts) == 4 and parts[2] in {"staging", "marts"}:
+        layers = {"staging", "marts", "reporting"}
+        if path.suffix.lower() == ".sql" and len(parts) == 4 and parts[2] in layers:
             continue
         if path.suffix.lower() == ".sql":
             finding = check_no_comments.Finding(relative, 1, MESSAGE)

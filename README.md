@@ -30,3 +30,14 @@ Redundant comments lag behind the code. A comment change is a string change, and
 Load stamps `loaded_at` in Oslo time. Load skips files that it has already read.
 
 Transform selects the latest loaded row for each primary key. It merges that row with SCD2. The transform table keeps each version of a row. Current rows have an empty `valid_to`. When the values for an existing key change, transform closes the previous version and writes a new current version.
+
+## Add a report
+
+Add a YAML file to `reporting/config/` and run `uv run --directory reporting python generate.py`.
+Keep report and chart IDs stable when changing titles, layout, or slugs.
+Add a dbt model under `transformation/models/reporting/` if needed and opt it into
+the `reporting_reader()` post-hook in `dbt_project.yml` to approve warehouse access.
+
+Reports default to private. To retire a public report, deploy it with
+`public: false` before removing the YAML. Superset reapplies the definitions
+during startup. Commit persistent dashboard changes to the report YAML.

@@ -1,0 +1,93 @@
+id: bysykkel_weather
+title: Oslo Bysykkel and Weather
+slug: bysykkel-weather
+public: true
+description: |
+  Citywide trip starts are matched hour by hour with observations at Oslo-Blindern.
+  The comparisons show observed associations. Date, hour, weekend and holiday use Oslo time.
+  Hours with no trips are included during pickup hours (05:00–01:00) on dates with recorded trips.
+  Wet means more than 0 mm of rain or other precipitation. Each temperature band includes
+  its lower bound and spans 5 °C. The daily trend includes hours with both measurements.
+
+  Trip data from [Oslo Bysykkel](https://oslobysykkel.no/en/open-data/historical).
+  Weather data from [MET Norway Frost](https://frost.met.no/) under the
+  [MET Norway data license](https://api.met.no/doc/License).
+dataset:
+  schema_name: reporting
+  table: fct_bysykkel_weather_hourly
+  time_column: local_date
+  columns:
+    hour_utc: TIMESTAMP
+    local_date: DATE
+    local_hour: INTEGER
+    is_weekend: BOOLEAN
+    is_holiday: BOOLEAN
+    trips: BIGINT
+    temperature_c: NUMERIC
+    temperature_band: INTEGER
+    precipitation_mm: NUMERIC
+    wetness: TEXT
+metrics:
+  average_trips:
+    label: Avg. trips per hour
+    sql: ROUND(AVG(trips), 2)
+  hours:
+    label: Hours sampled
+    sql: COUNT(*)
+  first_date:
+    label: First Oslo date
+    sql: MIN(local_date)
+  last_date:
+    label: Last Oslo date
+    sql: MAX(local_date)
+charts:
+  precipitation:
+    title: Wet and dry hours
+    kind: table
+    by: wetness
+    require: [precipitation_mm]
+    metrics: [average_trips, hours, first_date, last_date]
+  temperature:
+    title: Temperature bands (°C)
+    kind: table
+    by: temperature_band
+    require: [temperature_c]
+    metrics: [average_trips, hours, first_date, last_date]
+  daily_coverage:
+    title: Daily trend sample coverage
+    kind: table
+    require: [precipitation_mm, temperature_c]
+    metrics: [hours, first_date, last_date]
+  daily:
+    title: Daily average trips per matched hour
+    kind: line
+    by: local_date
+    require: [precipitation_mm, temperature_c]
+    metrics: [average_trips]
+  daily_hours:
+    title: Matched hours by day
+    kind: line
+    by: local_date
+    require: [precipitation_mm, temperature_c]
+    metrics: [hours]
+filters:
+  date:
+    title: Oslo date
+    kind: time
+    column: local_date
+  hour:
+    title: Oslo hour of day
+    kind: select
+    column: local_hour
+  weekend:
+    title: Weekend
+    kind: select
+    column: is_weekend
+  holiday:
+    title: Public holiday
+    kind: select
+    column: is_holiday
+layout:
+  - [precipitation, temperature]
+  - [daily_coverage]
+  - [daily, daily_hours]

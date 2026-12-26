@@ -4,6 +4,7 @@ from zoneinfo import ZoneInfo
 from airflow.providers.cncf.kubernetes.operators.pod import KubernetesPodOperator
 from airflow.providers.cncf.kubernetes.secret import Secret
 from airflow.sdk import DAG, Asset
+from kubernetes.client import V1LocalObjectReference
 
 ASSET = Asset("stations_transform")
 START_DATE = datetime.fromisoformat("2026-01-01")
@@ -56,8 +57,9 @@ with DAG(
         task_id="ingest",
         name="ingest_stations",
         namespace="platform",
-        image="ghcr.io/omar-massfih/ingestion",
-        image_pull_policy="IfNotPresent",
+        image="ghcr.io/omar-massfih/ingestion:main",
+        image_pull_policy="Always",
+        image_pull_secrets=[V1LocalObjectReference(name="ghcr")],
         cmds=["python", "main.py", "source_config/stations.yaml"],
         env_vars={
             "DESTINATION__FILESYSTEM__BUCKET_URL": "s3://ingest-landing",
