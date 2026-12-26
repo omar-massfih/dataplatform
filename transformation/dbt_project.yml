@@ -3,6 +3,7 @@ version: "0.1.0"
 profile: transformation
 model-paths: ["models"]
 macro-paths: ["macros"]
+test-paths: ["tests"]
 target-path: target
 clean-targets:
   - target

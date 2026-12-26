@@ -63,9 +63,9 @@ def _read_filesystem(
             file_glob=file_glob,
             credentials=gcsfs.GCSFileSystem(token="anon"),
         )
-        rows = files | read_csv()
+        rows = files | read_csv(keep_default_na=False)
     else:
         files = filesystem(bucket_url=bucket_url, file_glob=file_glob)
-        rows = files | read_csv()
+        rows = files | read_csv(keep_default_na=False)
     records = list(rows)
     yield table_name, records

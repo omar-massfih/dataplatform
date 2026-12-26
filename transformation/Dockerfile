@@ -23,10 +23,12 @@ WORKDIR /app
 
 COPY --from=build --chown=app:app /app /app
 
+RUN chown app:app /app
+
 ENV PATH="/app/.venv/bin:$PATH"
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
 
 USER app
 
-CMD ["dbt", "run", "--project-dir", ".", "--profiles-dir", "."]
+CMD ["dbt", "build", "--project-dir", ".", "--profiles-dir", "."]

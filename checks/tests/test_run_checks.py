@@ -16,6 +16,7 @@ def test_run_discovers_shared_ingestion_and_transformation_checks() -> None:
     assert "check_nesting.py" in names
     assert "check_select_star.py" in names
     assert "check_staging_join.py" in names
+    assert "check_generated_dags.py" in names
 
 
 def test_clean_repo_passes() -> None:

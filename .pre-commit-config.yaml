@@ -11,14 +11,14 @@ repos:
         entry: uv run --directory ingestion ty check . tests
         language: system
         pass_filenames: false
-      - id: ty-transformation
-        name: ty-transformation
-        entry: uv run --directory transformation ty check tests
+      - id: ty-orchestration
+        name: ty-orchestration
+        entry: uv run --directory orchestration ty check generate.py tests
         language: system
         pass_filenames: false
       - id: ty-checks
         name: ty-checks
-        entry: uv run --directory checks ty check . tests shared ingestion transformation
+        entry: uv run --directory checks ty check . tests shared ingestion transformation orchestration
         language: system
         pass_filenames: false
       - id: ruff-check

@@ -49,6 +49,7 @@ SKIP_NAMES = {
     "package-lock.json",
 }
 PYTHON_SUFFIXES = {".py", ".pyi"}
+JINJA_SUFFIXES = {".j2"}
 YAML_SUFFIXES = {".yml", ".yaml"}
 TOML_SUFFIXES = {".toml"}
 SQL_SUFFIXES = {".sql"}
@@ -533,6 +534,23 @@ def check_docker(path: Path, root: Path, text: str) -> list[Finding]:
     return findings
 
 
+def check_jinja(path: Path, root: Path, text: str) -> list[Finding]:
+    findings: list[Finding] = []
+    relative = rel(path, root)
+    lines = text.splitlines()
+    for line_no, line in enumerate(lines, start=1):
+        if "{#" in line:
+            finding = Finding(relative, line_no, "comment is forbidden")
+            findings.append(finding)
+    hash_findings = check_hash_lines(path, root, text, True, False)
+    for finding in hash_findings:
+        line = lines[finding.line - 1]
+        if "{#" in line:
+            continue
+        findings.append(finding)
+    return findings
+
+
 def check_gitignore(path: Path, root: Path, text: str) -> list[Finding]:
     findings: list[Finding] = []
     relative = rel(path, root)
@@ -550,6 +568,8 @@ def classify(path: Path) -> str | None:
     suffix = path.suffix.lower()
     if suffix in PYTHON_SUFFIXES:
         return "python"
+    if suffix in JINJA_SUFFIXES:
+        return "jinja"
     if suffix in YAML_SUFFIXES:
         return "yaml"
     if suffix in TOML_SUFFIXES:
@@ -598,6 +618,8 @@ def check_file(path: Path, root: Path) -> list[Finding]:
         return check_toml(path, root, text)
     if kind == "sql":
         return check_sql(path, root, text)
+    if kind == "jinja":
+        return check_jinja(path, root, text)
     if kind == "json":
         return check_json(path, root, text)
     if kind == "docker":

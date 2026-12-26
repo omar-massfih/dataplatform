@@ -1,0 +1,13 @@
+defaults:
+  template: dbt
+  start_date: "2026-01-01"
+  timezone: Europe/Oslo
+  tags: [dbt]
+
+dags:
+  - dag_id: dbt_build
+    schedule:
+      - holidays_transform
+      - stations_transform
+      - weather_transform
+      - trips_transform

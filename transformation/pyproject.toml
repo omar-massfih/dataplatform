@@ -7,17 +7,5 @@ dependencies = [
     "dbt-postgres>=1.11.0",
 ]
 
-[dependency-groups]
-dev = [
-    "pytest>=8",
-    "ty>=1.5.0",
-]
-
 [tool.uv]
 package = false
-
-[tool.pytest.ini_options]
-testpaths = ["tests"]
-
-[tool.ty.environment]
-extra-paths = ["tests"]

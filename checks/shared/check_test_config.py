@@ -53,7 +53,7 @@ def is_tests_path(relative: Path) -> bool:
         return True
     return (
         len(relative.parts) >= 2
-        and relative.parts[0] in {"ingestion", "transformation"}
+        and relative.parts[0] in {"ingestion", "transformation", "orchestration"}
         and relative.parts[1] == "tests"
     )
 
@@ -63,6 +63,7 @@ def test_dirs(root: Path) -> list[Path]:
         root / "checks" / "tests",
         root / "ingestion" / "tests",
         root / "transformation" / "tests",
+        root / "orchestration" / "tests",
     ]
 
 
