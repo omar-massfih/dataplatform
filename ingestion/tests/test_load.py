@@ -10,8 +10,7 @@ from dlt.destinations import sqlalchemy
 
 from extract import extract
 from load import LOAD_TIMESTAMP_COLUMN, load, loaded_tables
-from manifest import load_manifest
-from sources import open_source
+from manifest import load_manifest, open_source
 from warehouse import WarehouseError
 
 ROWS = [("2026-05-17", "Syttende mai")]

@@ -12,8 +12,8 @@ from pydantic import ValidationError
 
 from extract import extracted_items, read_extracted_item
 from main import main
-from manifest import load_manifest
-from sources import Source, open_source
+from manifest import load_manifest, open_source
+from sources import Source
 from warehouse import WarehouseError
 
 ROWS = [{"date": "2026-05-17", "local_name": "Syttende mai"}]

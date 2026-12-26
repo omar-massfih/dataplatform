@@ -8,8 +8,7 @@ import yaml
 from dlt.common.exceptions import DltException
 from pydantic import ValidationError
 
-from manifest import load_manifest
-from sources import ManifestError, open_source
+from manifest import load_manifest, open_source
 
 VALID = """
 apiVersion: ingestion.dataplatform/v1
@@ -52,12 +51,11 @@ def test_key_reads_resource_primary_key(tmp_path: Path) -> None:
     assert source.key("public_holidays") == ["date"]
 
 
-def test_missing_primary_key_is_a_manifest_error(tmp_path: Path) -> None:
+def test_missing_primary_key_is_a_validation_error(tmp_path: Path) -> None:
     text = VALID.replace("  resource_defaults:\n    primary_key: [date, local_name]\n", "")
-    with pytest.raises(ManifestError):
+    with pytest.raises(ValidationError):
         path = write_manifest(tmp_path, text)
-        manifest = load_manifest(path)
-        open_source(manifest)
+        load_manifest(path)
 
 
 def test_missing_file_is_an_os_error(tmp_path: Path) -> None:
@@ -112,11 +110,10 @@ def test_missing_required_fields_are_validation_errors(tmp_path: Path, text: str
         ),
     ],
 )
-def test_invalid_spec_is_a_dlt_error(tmp_path: Path, text: str) -> None:
-    with pytest.raises(DltException):
+def test_invalid_spec_is_a_validation_error(tmp_path: Path, text: str) -> None:
+    with pytest.raises(ValidationError):
         path = write_manifest(tmp_path, text)
-        manifest = load_manifest(path)
-        open_source(manifest)
+        load_manifest(path)
 
 
 @pytest.mark.parametrize(

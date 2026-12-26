@@ -1,7 +1,6 @@
 from extract import extract
 from load import load
-from manifest import load_manifest
-from sources import open_source
+from manifest import load_manifest, open_source
 from transform import transform
 
 

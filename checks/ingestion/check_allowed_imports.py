@@ -10,12 +10,12 @@ MESSAGE = "ingestion import is forbidden"
 
 ALLOWED = {
     "main": frozenset({"run"}),
-    "run": frozenset({"extract", "load", "transform", "manifest", "sources"}),
+    "run": frozenset({"extract", "load", "transform", "manifest"}),
     "transform": frozenset({"load", "sources", "warehouse"}),
     "load": frozenset({"extract", "sources", "warehouse"}),
     "extract": frozenset({"sources"}),
-    "sources": frozenset({"manifest"}),
-    "manifest": frozenset(),
+    "sources": frozenset(),
+    "manifest": frozenset({"sources"}),
     "warehouse": frozenset(),
 }
 

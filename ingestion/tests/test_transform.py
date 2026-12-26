@@ -10,8 +10,7 @@ from dlt.destinations import sqlalchemy
 
 from extract import extract
 from load import load
-from manifest import load_manifest
-from sources import open_source
+from manifest import load_manifest, open_source
 from transform import VALID_FROM_COLUMN, VALID_TO_COLUMN, transform
 from warehouse import WarehouseError, read_dataset
 
@@ -129,6 +128,15 @@ def source_name(tmp_path: Path) -> str:
     return f"holidays_{tmp_path.name.replace('-', '_')}"
 
 
+def transform_row(
+    date: object, name: object, valid_from: object, valid_to: object
+) -> tuple[str, str, str, str | None]:
+    valid_to_text = None
+    if valid_to is not None:
+        valid_to_text = str(valid_to)
+    return str(date), str(name), str(valid_from), valid_to_text
+
+
 def transform_rows(path: Path, dataset: str) -> list[tuple[str, str, str, str | None]]:
     db = path.with_name(f"{path.stem}__{dataset}.db")
     with sqlite3.connect(db) as conn:
@@ -141,18 +149,8 @@ def transform_rows(path: Path, dataset: str) -> list[tuple[str, str, str, str | 
         ).fetchall()
         transformed = []
         for date, name, valid_from, valid_to in rows:
-            if valid_to is None:
-                valid_to_text = None
-            else:
-                valid_to_text = str(valid_to)
-            transformed.append(
-                (
-                    str(date),
-                    str(name),
-                    str(valid_from),
-                    valid_to_text,
-                )
-            )
+            row = transform_row(date, name, valid_from, valid_to)
+            transformed.append(row)
         return transformed
 
 
