@@ -10,6 +10,24 @@ PROJECT = Path(__file__).resolve().parents[1]
 ROWS = [("2026-05-17", "Syttende mai")]
 STATION_ROWS = [("6026", "Test station")]
 WEATHER_ROWS = [("SN18700:0", "2026-06-01T00:00:00+00:00")]
+TRIP_ROWS = [("2026-01-01T04:25:39.455000+00:00", 463, 457, 1886)]
+TRIP_COLUMNS = [
+    "started_at",
+    "ended_at",
+    "duration",
+    "start_station_id",
+    "start_station_name",
+    "start_station_description",
+    "start_station_latitude",
+    "start_station_longitude",
+    "end_station_id",
+    "end_station_name",
+    "end_station_description",
+    "end_station_latitude",
+    "end_station_longitude",
+    "valid_from",
+    "valid_to",
+]
 WEATHER_COLUMNS = [
     "source_id",
     "reference_time",
@@ -152,6 +170,7 @@ def create_transform_tables(dbname: str) -> None:
             cursor.execute("create schema holidays_transform")
             cursor.execute("create schema stations_transform")
             cursor.execute("create schema weather_transform")
+            cursor.execute("create schema trips_transform")
             cursor.execute(
                 "create table holidays_transform.public_holidays ("
                 "date varchar not null, "
@@ -177,6 +196,24 @@ def create_transform_tables(dbname: str) -> None:
                 "source_id varchar not null, "
                 "reference_time timestamptz not null, "
                 "observations varchar not null, "
+                "valid_from timestamptz, "
+                "valid_to timestamptz)"
+            )
+            cursor.execute(
+                "create table trips_transform.trips ("
+                "started_at timestamptz not null, "
+                "ended_at timestamptz not null, "
+                "duration bigint not null, "
+                "start_station_id bigint not null, "
+                "start_station_name varchar not null, "
+                "start_station_description varchar not null, "
+                "start_station_latitude double precision not null, "
+                "start_station_longitude double precision not null, "
+                "end_station_id bigint not null, "
+                "end_station_name varchar not null, "
+                "end_station_description varchar not null, "
+                "end_station_latitude double precision not null, "
+                "end_station_longitude double precision not null, "
                 "valid_from timestamptz, "
                 "valid_to timestamptz)"
             )
@@ -236,11 +273,45 @@ def insert_weather(dbname: str, valid_to: str | None = None) -> None:
         conn.commit()
 
 
+def insert_trip(dbname: str, duration: int = 1886, valid_to: str | None = None) -> None:
+    with connect(dbname) as conn:
+        with conn.cursor() as cursor:
+            cursor.execute(
+                "insert into trips_transform.trips ("
+                "started_at, ended_at, duration, start_station_id, "
+                "start_station_name, start_station_description, "
+                "start_station_latitude, start_station_longitude, "
+                "end_station_id, end_station_name, end_station_description, "
+                "end_station_latitude, end_station_longitude, "
+                "valid_from, valid_to) "
+                "values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                (
+                    "2026-01-01 04:25:39.455000+00:00",
+                    "2026-01-01 04:57:05.795000+00:00",
+                    duration,
+                    463,
+                    "Schous plass trikkestopp",
+                    "ved biblioteket",
+                    59.920728,
+                    10.759486,
+                    457,
+                    "Trondheimsveien",
+                    "ved trikkestoppet",
+                    59.923058,
+                    10.771719,
+                    OPEN_FROM,
+                    valid_to,
+                ),
+            )
+        conn.commit()
+
+
 def seed_current_rows(dbname: str) -> None:
     create_transform_tables(dbname)
     insert_holiday(dbname, "2026-05-17", "Syttende mai")
     insert_station(dbname, "Test station")
     insert_weather(dbname)
+    insert_trip(dbname)
 
 
 def staging_rows(dbname: str) -> list[tuple[str, str]]:
@@ -425,6 +496,29 @@ def fct_weather_columns(dbname: str) -> list[str]:
             return description_columns(cursor)
 
 
+def trip_staging_rows(dbname: str) -> list[tuple[str, int, int, int]]:
+    with connect(dbname) as conn:
+        with conn.cursor() as cursor:
+            cursor.execute(
+                "select started_at, start_station_id, end_station_id, duration "
+                "from staging.stg_trips__trips "
+                "order by started_at, start_station_id, end_station_id"
+            )
+            rows = cursor.fetchall()
+    staged = []
+    for started_at, start_station_id, end_station_id, duration in rows:
+        started = started_at.isoformat()
+        staged.append((started, start_station_id, end_station_id, duration))
+    return staged
+
+
+def trip_staging_columns(dbname: str) -> list[str]:
+    with connect(dbname) as conn:
+        with conn.cursor() as cursor:
+            cursor.execute("select * from staging.stg_trips__trips")
+            return description_columns(cursor)
+
+
 def fct_weather_count(dbname: str) -> int:
     with connect(dbname) as conn:
         with conn.cursor() as cursor:
@@ -467,6 +561,7 @@ def test_staging_drops_closed_holiday_versions(tmp_path: Path, postgres_db: str)
     insert_holiday(postgres_db, "2026-05-17", "National day")
     insert_station(postgres_db, "Test station")
     insert_weather(postgres_db)
+    insert_trip(postgres_db)
     run_dbt(tmp_path)
     assert staging_rows(postgres_db) == [("2026-05-17", "National day")]
 
@@ -511,6 +606,7 @@ def test_dim_date_aggregates_two_holidays_on_one_date(tmp_path: Path, postgres_d
     insert_holiday(postgres_db, "2026-05-17", "Grunnlovsdag")
     insert_station(postgres_db, "Test station")
     insert_weather(postgres_db)
+    insert_trip(postgres_db)
     run_dbt(tmp_path)
     holiday = dim_date_row(postgres_db, "2026-05-17")
     assert holiday[7:10] == (True, 2, "Grunnlovsdag, Syttende mai")
@@ -529,6 +625,7 @@ def test_staging_drops_closed_station_versions(tmp_path: Path, postgres_db: str)
     insert_station(postgres_db, "Test station", CLOSED_TO)
     insert_station(postgres_db, "Renamed station")
     insert_weather(postgres_db)
+    insert_trip(postgres_db)
     run_dbt(tmp_path)
     assert station_staging_rows(postgres_db) == [("6026", "Renamed station")]
 
@@ -547,6 +644,7 @@ def test_dim_station_keeps_renamed_station(tmp_path: Path, postgres_db: str) -> 
     insert_station(postgres_db, "Test station", CLOSED_TO)
     insert_station(postgres_db, "Renamed station")
     insert_weather(postgres_db)
+    insert_trip(postgres_db)
     run_dbt(tmp_path)
     renamed = (
         "6026",
@@ -575,6 +673,7 @@ def test_staging_drops_closed_weather_versions(tmp_path: Path, postgres_db: str)
     insert_station(postgres_db, "Test station")
     insert_weather(postgres_db, CLOSED_TO)
     insert_weather(postgres_db)
+    insert_trip(postgres_db)
     run_dbt(tmp_path)
     assert weather_staging_rows(postgres_db) == WEATHER_ROWS
 
@@ -593,6 +692,26 @@ def test_fct_weather_drops_closed_weather_versions(tmp_path: Path, postgres_db: 
     insert_station(postgres_db, "Test station")
     insert_weather(postgres_db, CLOSED_TO)
     insert_weather(postgres_db)
+    insert_trip(postgres_db)
     run_dbt(tmp_path)
     assert fct_weather_count(postgres_db) == 1
     assert fct_weather_row(postgres_db) == FCT_WEATHER_ROW
+
+
+def test_staging_keeps_current_trip_rows(tmp_path: Path, postgres_db: str) -> None:
+    seed_current_rows(postgres_db)
+    run_dbt(tmp_path)
+    assert trip_staging_rows(postgres_db) == TRIP_ROWS
+    assert trip_staging_columns(postgres_db) == TRIP_COLUMNS
+
+
+def test_staging_drops_closed_trip_versions(tmp_path: Path, postgres_db: str) -> None:
+    create_transform_tables(postgres_db)
+    insert_holiday(postgres_db, "2026-05-17", "Syttende mai")
+    insert_station(postgres_db, "Test station")
+    insert_weather(postgres_db)
+    insert_trip(postgres_db, 1886, CLOSED_TO)
+    insert_trip(postgres_db, 1900)
+    run_dbt(tmp_path)
+    current = [("2026-01-01T04:25:39.455000+00:00", 463, 457, 1900)]
+    assert trip_staging_rows(postgres_db) == current
