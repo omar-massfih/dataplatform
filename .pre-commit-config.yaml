@@ -21,6 +21,18 @@ repos:
         entry: uv run --directory checks ty check . tests shared ingestion transformation orchestration
         language: system
         pass_filenames: false
+      - id: generate-dags
+        name: generate-dags
+        entry: uv run --directory orchestration python generate.py
+        language: system
+        pass_filenames: false
+        files: ^orchestration/
+      - id: format-dags
+        name: format-dags
+        entry: uv run --directory ingestion ruff format ../orchestration/dags
+        language: system
+        pass_filenames: false
+        files: ^orchestration/
       - id: ruff-check
         name: ruff-check
         entry: uv run --directory ingestion ruff check ..
