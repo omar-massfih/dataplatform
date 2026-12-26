@@ -378,3 +378,24 @@ def test_filesystem_records_reads_matching_csv_files(tmp_path: Path) -> None:
     for row in records[0][1]:
         station_ids.append(row["start_station_id"])
     assert sorted(station_ids) == [1, 3]
+
+
+def test_filesystem_records_keep_empty_description_as_string(tmp_path: Path) -> None:
+    files = tmp_path / "files"
+    write_csv(
+        files / "2026" / "01.csv",
+        "started_at,start_station_id,end_station_id,start_station_description\n"
+        "2026-01-01 00:00:00.000,1,2,Majorstuen\n"
+        "2026-01-02 00:00:00.000,3,4,\n",
+    )
+    bucket_url = files.as_uri()
+    text = filesystem_manifest(bucket_url)
+    path = write_manifest(tmp_path, text)
+    manifest = load_manifest(path)
+    source = open_source(manifest)
+    yielded = source.records()
+    records = list(yielded)
+    descriptions = []
+    for row in records[0][1]:
+        descriptions.append(row["start_station_description"])
+    assert descriptions == ["Majorstuen", ""]

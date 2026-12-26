@@ -14,6 +14,7 @@ def check_dirs(root: Path) -> list[Path]:
         root / "checks" / "shared",
         root / "checks" / "ingestion",
         root / "checks" / "transformation",
+        root / "checks" / "orchestration",
     ]
 
 

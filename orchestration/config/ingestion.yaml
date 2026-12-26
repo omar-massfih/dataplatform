@@ -1,0 +1,26 @@
+defaults:
+  template: ingestion
+  start_date: "2026-01-01"
+  timezone: Europe/Oslo
+  tags: [ingestion]
+
+dags:
+  - dag_id: ingest_holidays
+    manifest: source_config/holidays.yaml
+    schedule: "0 3 2 1 *"
+    asset: holidays_transform
+
+  - dag_id: ingest_stations
+    manifest: source_config/stations.yaml
+    schedule: "0 4 * * *"
+    asset: stations_transform
+
+  - dag_id: ingest_weather
+    manifest: source_config/weather.yaml
+    schedule: "0 5 * * *"
+    asset: weather_transform
+
+  - dag_id: ingest_trips
+    manifest: source_config/trips.yaml
+    schedule: "30 3 * * *"
+    asset: trips_transform

@@ -134,6 +134,18 @@ def test_json_hash_in_string_is_allowed(tmp_path: Path) -> None:
     assert_clean(tmp_path, "clean.json", '{ "url": "https://example.com/#x" }\n')
 
 
+def test_jinja_comment_is_forbidden(tmp_path: Path) -> None:
+    assert_message(tmp_path, "dag.py.j2", "value = 1  {# keep #}\n", "comment is forbidden")
+
+
+def test_jinja_hash_comment_is_forbidden(tmp_path: Path) -> None:
+    assert_message(tmp_path, "dag.py.j2", "value = 1  # keep\n", "comment is forbidden")
+
+
+def test_jinja_without_comment_is_clean(tmp_path: Path) -> None:
+    assert_clean(tmp_path, "dag.py.j2", 'dag_id = "{{ name }}"\n')
+
+
 def test_unsupported_file_type_fails_closed(tmp_path: Path) -> None:
     assert_message(tmp_path, "notes.txt", "plain text\n", "unsupported file type")
 

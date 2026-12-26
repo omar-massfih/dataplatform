@@ -4,6 +4,8 @@ version = "0.1.0"
 description = "Checks."
 requires-python = ">=3.13"
 dependencies = [
+    "jinja2>=3.1.6",
+    "pydantic>=2.14.4",
     "pyyaml>=6.0.5",
 ]
 
@@ -17,8 +19,8 @@ dev = [
 package = false
 
 [tool.pytest.ini_options]
-pythonpath = [".", "shared", "ingestion", "transformation"]
+pythonpath = [".", "shared", "ingestion", "transformation", "orchestration"]
 testpaths = ["tests"]
 
 [tool.ty.environment]
-extra-paths = [".", "tests", "shared", "ingestion", "transformation"]
+extra-paths = [".", "tests", "shared", "ingestion", "transformation", "orchestration"]

@@ -8,26 +8,6 @@ on:
 jobs:
   check:
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_USER: ingestion
-          POSTGRES_PASSWORD: ingestion
-          POSTGRES_DB: ingestion
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-    env:
-      POSTGRES_HOST: localhost
-      POSTGRES_PORT: "5432"
-      POSTGRES_USER: ingestion
-      POSTGRES_PASSWORD: ingestion
-      POSTGRES_DB: ingestion
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v7
@@ -35,13 +15,14 @@ jobs:
           python-version: "3.13"
       - run: uv sync --frozen --directory ingestion
       - run: uv sync --frozen --directory transformation
+      - run: uv sync --frozen --directory orchestration
       - run: uv sync --frozen --directory checks
       - run: uv run --directory checks python run.py ..
       - run: uv run --directory ingestion ruff check ..
       - run: uv run --directory ingestion ruff format --check ..
       - run: uv run --directory ingestion ty check . tests
-      - run: uv run --directory transformation ty check tests
-      - run: uv run --directory checks ty check . tests shared ingestion transformation
+      - run: uv run --directory orchestration ty check generate.py tests
+      - run: uv run --directory checks ty check . tests shared ingestion transformation orchestration
       - run: uv run --directory ingestion pytest
-      - run: uv run --directory transformation pytest
+      - run: uv run --directory orchestration pytest
       - run: uv run --directory checks pytest
