@@ -5,6 +5,7 @@ from threading import Thread
 
 import pytest
 from dlt.common.exceptions import DltException
+from dlt.sources.filesystem import FileItem
 
 from extract import extract, extracted_items, read_extracted_item
 from manifest import load_manifest, open_source
@@ -87,14 +88,14 @@ def missing_api() -> Iterator[str]:
     yield from serve(MissingHandler)
 
 
-def listed_files(source: Source) -> list[dict]:
+def listed_files(source: Source) -> list[FileItem]:
     files = []
     for item in extracted_items(source.name):
         files.append(item)
     return files
 
 
-def extracted_rows(item: dict) -> list[dict]:
+def extracted_rows(item: FileItem) -> list[dict]:
     rows = []
     for row in read_extracted_item(item):
         rows.append(row.data)

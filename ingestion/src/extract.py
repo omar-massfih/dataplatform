@@ -6,7 +6,7 @@ import dlt.destinations
 from dlt.common.schema import Schema
 from dlt.common.typing import TDataItem
 from dlt.sources import DltResource
-from dlt.sources.filesystem import filesystem, read_parquet
+from dlt.sources.filesystem import FileItem, filesystem, read_parquet
 from pyarrow import Table
 
 from sources import Source
@@ -20,8 +20,8 @@ def extract(source: Source) -> None:
         write_extracted_file(source.name, table, rows)
 
 
-def extracted_items(source: str) -> list[dict]:
-    items = []
+def extracted_items(source: str) -> list[FileItem]:
+    items: list[FileItem] = []
     bucket_url = os.environ.get(_BUCKET_URL, "").strip()
     listed_files = filesystem(
         bucket_url=bucket_url,
@@ -55,7 +55,7 @@ def _read_extracted_file(key: str) -> DltResource:
     return files | read_parquet()
 
 
-def read_extracted_item(item: dict) -> Iterator[TDataItem]:
+def read_extracted_item(item: FileItem) -> Iterator[TDataItem]:
     relative_path = item["relative_path"]
     table = relative_path.split("/")[1]
     for row in _read_extracted_file(relative_path):

@@ -4,6 +4,7 @@ from zoneinfo import ZoneInfo
 
 import dlt
 from dlt.sources import DltResource
+from dlt.sources.filesystem import FileItem
 
 from extract import extracted_files, extracted_items, read_extracted_item
 from sources import Source
@@ -59,7 +60,7 @@ def _rows(source: str, loaded_at: datetime) -> DltResource:
         write_disposition="append",
         max_table_nesting=0,
     )
-    def rows(item: dict) -> object:
+    def rows(item: FileItem) -> object:
         for row in read_extracted_item(item):
             row.data[_LOAD_TIMESTAMP_COLUMN] = loaded_at
             yield row
