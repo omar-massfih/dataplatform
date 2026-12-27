@@ -13,12 +13,17 @@ flowchart LR
     transform --> history[Postgres history tables]
     history --> dbt[dbt models]
     dbt --> reports[Superset reports]
+    airflow[Airflow orchestration] -.->|Scheduled runs| extract
+    airflow -.->|Asset-triggered build| dbt
 ```
+
+Solid arrows show data flow; dashed arrows show how Airflow controls execution.
 
 ## How the repository is organized
 
 | Directory | Responsibility |
 | --- | --- |
+| [orchestration/](orchestration/) | Generate Airflow DAGs from YAML and coordinate ingestion and dbt runs. |
 | [ingestion/](ingestion/) | Bring source data into the warehouse and maintain row history. |
 | [transformation/](transformation/) | Use dbt to turn warehouse data into staging models, business marts and reporting datasets. |
 | [reporting/](reporting/) | Define Superset dashboards, charts and access in YAML. |
@@ -32,6 +37,10 @@ The stages separate acquiring data, loading it into the warehouse and deciding h
 - **Transform** uses the latest loaded row for each primary key to maintain SCD2 history. When values change, it closes the previous version and opens a new one. Downstream models can use both current and historical values without implementing history tracking themselves.
 
 Each stage has a different responsibility. For example, changing how a source is accessed should not require rewriting business models or dashboards. Retaining raw files also makes it possible to rebuild warehouse layers without fetching the original data again.
+
+## How runs are coordinated
+
+Airflow schedules ingestion for each source and runs dbt after the required ingestion assets have been updated. Both workloads run in Kubernetes pods. Schedules and dependencies are defined in YAML, separately from the code that processes the data. This keeps execution policy out of the ingestion and transformation code.
 
 ## From warehouse to reports
 
