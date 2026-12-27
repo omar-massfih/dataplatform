@@ -1,43 +1,46 @@
 # Dataplatform
 
-This repository builds tables from source manifests. Extract stores the raw files. Load reads those files and appends each row to its table. Transform keeps a history of row versions that downstream models can use.
+Dataplatform turns data from different source systems into reliable, reusable datasets and reports. Source manifests describe what to ingest. The platform handles how to store, load and track changes, so downstream models can focus on business logic rather than source-specific details.
 
 ```mermaid
 flowchart LR
-    manifests[Source manifests]
-    extract[Extract]
-    bucket[Raw Parquet files]
-    load[Load]
-    loadTables[Postgres load tables]
-    transform[Transform]
-    historyTables[Postgres history tables]
-    dbt[dbt models]
-    manifests --> extract --> bucket --> load --> loadTables --> transform --> historyTables --> dbt
+    sources[Source systems] --> extract[Extract]
+    manifests[Source manifests] --> extract
+    extract --> raw[Raw Parquet files]
+    raw --> load[Load]
+    load --> loaded[Postgres load tables]
+    loaded --> transform[Transform]
+    transform --> history[Postgres history tables]
+    history --> dbt[dbt models]
+    dbt --> reports[Superset reports]
 ```
 
-## Why the checks exist
+## How the repository is organized
 
-`AGENTS.md` states the engineering standards. Repository checks enforce those standards. You can generate code quickly, so a written rule is not enough. A change is accepted after the checks pass.
+| Directory | Responsibility |
+| --- | --- |
+| [ingestion/](ingestion/) | Bring source data into the warehouse and maintain row history. |
+| [transformation/](transformation/) | Use dbt to turn warehouse data into staging models, business marts and reporting datasets. |
+| [reporting/](reporting/) | Define Superset dashboards, charts and access in YAML. |
 
-Readability matters more when you can generate more code. A human still has to judge whether the design is simple and correct.
+## Why ingestion has three stages
 
-Redundant comments lag behind the code. A comment change is a string change, and that change makes review harder. Models use comments as an excuse to take shortcuts. Useful comments explain contracts, constraints, and design decisions that the code alone cannot show.
+The stages separate acquiring data, loading it into the warehouse and deciding how changes are represented.
 
-## How ingestion is split
+- **Extract** keeps source records in append-only Parquet files. Raw storage provides a durable record of what was received, independent of the warehouse.
+- **Load** appends new file contents to Postgres and records when they were loaded. Keeping this stage separate lets us retry loading without having to retrieve the data from the source again.
+- **Transform** uses the latest loaded row for each primary key to maintain SCD2 history. When values change, it closes the previous version and opens a new one. Downstream models can use both current and historical values without implementing history tracking themselves.
 
-`ingestion/main.py` runs one or more manifests. Each run loads the manifest, then extracts, loads, and transforms.
+Each stage has a different responsibility. For example, changing how a source is accessed should not require rewriting business models or dashboards. Retaining raw files also makes it possible to rebuild warehouse layers without fetching the original data again.
 
-Load stamps `loaded_at` in Oslo time. Load skips files that it has already read.
+## From warehouse to reports
 
-Transform selects the latest loaded row for each primary key. It merges that row with SCD2. The transform table keeps each version of a row. Current rows have an empty `valid_to`. When the values for an existing key change, transform closes the previous version and writes a new current version.
+dbt owns the business logic and exposes reporting datasets. Superset reads those datasets through a read-only warehouse connection. Keeping reporting definitions in version control makes dashboards reproducible and lets changes be reviewed alongside the models they use.
 
-## Add a report
+To add or change a report, edit the YAML in `reporting/config/` and run `uv run --directory reporting python generate.py`. Keep report and chart IDs stable when renaming them. Reports are private by default; to retire a public report, deploy it with `public: false` before removing its definition.
 
-Add a YAML file to `reporting/config/` and run `uv run --directory reporting python generate.py`.
-Keep report and chart IDs stable when changing titles, layout, or slugs.
-Add a dbt model under `transformation/models/reporting/` if needed.
-Models in that layer are approved for the read-only warehouse connection.
+## Engineering approach
 
-Reports default to private. To retire a public report, deploy it with
-`public: false` before removing the YAML. Superset reapplies the definitions
-during startup. Commit persistent dashboard changes to the report YAML.
+[AGENTS.md](AGENTS.md) describes the engineering standards for this repository. Automated checks enforce the rules that can be verified mechanically. Passing those checks is necessary, but it does not replace human judgment about the design.
+
+The aim is to keep the system easy to understand and change. Each module should hide the details that belong to it, expose a simple interface and avoid unnecessary dependencies. Documentation should explain intent, boundaries and design decisions rather than repeat the implementation.
