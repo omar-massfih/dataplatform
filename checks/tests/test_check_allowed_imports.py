@@ -38,7 +38,38 @@ def test_extract_can_import_sources(tmp_path: Path) -> None:
 
 def test_sources_cannot_import_manifest(tmp_path: Path) -> None:
     findings = findings_for(
-        tmp_path, "ingestion/src/sources.py", "from manifest import load_manifest\n"
+        tmp_path, "ingestion/src/sources/__init__.py", "from manifest import load_manifest\n"
+    )
+    messages = []
+    for finding in findings:
+        messages.append(finding.message)
+    assert messages == [MESSAGE]
+
+
+def test_manifest_can_import_source_implementations(tmp_path: Path) -> None:
+    findings = findings_for(
+        tmp_path,
+        "ingestion/src/manifest.py",
+        "from sources.filesystem import FilesystemSource\nfrom sources.rest import RestSource\n",
+    )
+    assert findings == []
+
+
+def test_extract_cannot_import_source_implementation(tmp_path: Path) -> None:
+    findings = findings_for(
+        tmp_path, "ingestion/src/extract.py", "from sources.rest import RestSource\n"
+    )
+    messages = []
+    for finding in findings:
+        messages.append(finding.message)
+    assert messages == [MESSAGE]
+
+
+def test_source_implementation_cannot_import_another(tmp_path: Path) -> None:
+    findings = findings_for(
+        tmp_path,
+        "ingestion/src/sources/rest.py",
+        "from sources.filesystem import FilesystemSource\n",
     )
     messages = []
     for finding in findings:

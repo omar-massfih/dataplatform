@@ -4,7 +4,9 @@ import yaml
 from dlt.sources.rest_api.typing import RESTAPIConfig
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, field_validator, model_validator
 
-from sources import Source, open_filesystem_source, open_rest_source
+from sources import Source
+from sources.filesystem import FilesystemSource
+from sources.rest import RestSource
 
 
 class _Metadata(BaseModel):
@@ -153,9 +155,9 @@ def open_source(manifest: _RestManifest | _FilesystemManifest) -> Source:
         dumped = manifest.spec.model_dump(exclude_none=True)
         spec = cast(RESTAPIConfig, dumped)
         keys = manifest.spec.table_keys()
-        return open_rest_source(manifest.metadata.name, spec, keys)
+        return RestSource(manifest.metadata.name, spec, keys)
     spec = manifest.spec
-    return open_filesystem_source(
+    return FilesystemSource(
         manifest.metadata.name,
         spec.bucket_url,
         spec.file_glob,

@@ -15,7 +15,7 @@ ALLOWED = {
     "load": frozenset({"extract", "sources", "warehouse"}),
     "extract": frozenset({"sources"}),
     "sources": frozenset(),
-    "manifest": frozenset({"sources"}),
+    "manifest": frozenset({"sources", "sources.filesystem", "sources.rest"}),
     "warehouse": frozenset(),
 }
 
