@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -8,8 +9,14 @@ from extract import extracted_files, extracted_items, read_extracted_item
 from sources import Source
 from warehouse import read_dataset, write_dataset
 
-LOAD_TIMESTAMP_COLUMN = "loaded_at"
+_LOAD_TIMESTAMP_COLUMN = "loaded_at"
 _PIPELINE_SUFFIX = "_load"
+
+
+@dataclass(frozen=True)
+class LoadedRow:
+    loaded_at: datetime
+    values: dict
 
 
 def load(source: Source) -> None:
@@ -26,8 +33,21 @@ def load(source: Source) -> None:
     )
 
 
-def loaded_tables(source: Source) -> dict[str, list[dict]]:
-    return read_dataset(f"{source.name}{_PIPELINE_SUFFIX}", source.name)
+def loaded_tables(source: Source) -> dict[str, list[LoadedRow]]:
+    tables = read_dataset(f"{source.name}{_PIPELINE_SUFFIX}", source.name)
+    loaded: dict[str, list[LoadedRow]] = {}
+    for name, rows in tables.items():
+        loaded[name] = _loaded_rows(rows)
+    return loaded
+
+
+def _loaded_rows(rows: list[dict]) -> list[LoadedRow]:
+    records = []
+    for row in rows:
+        loaded_at = row.pop(_LOAD_TIMESTAMP_COLUMN)
+        record = LoadedRow(loaded_at=loaded_at, values=row)
+        records.append(record)
+    return records
 
 
 def _rows(source: str, loaded_at: datetime) -> DltResource:
@@ -41,7 +61,7 @@ def _rows(source: str, loaded_at: datetime) -> DltResource:
     )
     def rows(item: dict) -> object:
         for row in read_extracted_item(item):
-            row.data[LOAD_TIMESTAMP_COLUMN] = loaded_at
+            row.data[_LOAD_TIMESTAMP_COLUMN] = loaded_at
             yield row
 
     return rows()
