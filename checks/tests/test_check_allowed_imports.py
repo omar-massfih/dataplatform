@@ -32,13 +32,15 @@ def test_allowed_current_import(tmp_path: Path) -> None:
 
 
 def test_extract_can_import_sources(tmp_path: Path) -> None:
-    findings = findings_for(tmp_path, "ingestion/src/extract.py", "from sources import Source\n")
+    findings = findings_for(
+        tmp_path, "ingestion/src/extract.py", "from sources.source import Source\n"
+    )
     assert findings == []
 
 
 def test_sources_cannot_import_manifest(tmp_path: Path) -> None:
     findings = findings_for(
-        tmp_path, "ingestion/src/sources/__init__.py", "from manifest import load_manifest\n"
+        tmp_path, "ingestion/src/sources/source.py", "from manifest import load_manifest\n"
     )
     messages = []
     for finding in findings:

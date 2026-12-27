@@ -4,9 +4,9 @@ import yaml
 from dlt.sources.rest_api.typing import RESTAPIConfig
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, field_validator, model_validator
 
-from sources import Source
 from sources.filesystem import FilesystemSource
 from sources.rest import RestSource
+from sources.source import Source
 
 
 class _Metadata(BaseModel):

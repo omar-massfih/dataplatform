@@ -8,7 +8,7 @@ from dlt.common.exceptions import DltException
 
 from extract import extract, extracted_items, read_extracted_item
 from manifest import load_manifest, open_source
-from sources import Source
+from sources.source import Source
 
 ROWS = [{"date": "2026-05-17", "local_name": "Syttende mai"}]
 
