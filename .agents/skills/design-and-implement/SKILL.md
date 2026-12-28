@@ -70,6 +70,8 @@ Treat each problem as a reason to inspect the design. Change the code only when 
 ## 6. Verify the change
 
 - Test the new behavior through its public interface. Test relevant boundary cases and failures.
+- Do not preserve a worse design to keep existing tests unchanged. Rewrite tests that depend on obsolete implementation details.
+- Preserve assertions about required behavior. Treat a failing contract test as evidence of a regression, not a reason to weaken the test.
 - Run applicable repository checks, lint, type checks, and tests.
 - Review the final diff. Remove unnecessary code and verify that callers still satisfy the contract.
 - Report what changed, why the design is simpler, which checks passed, and what remains unverified.
