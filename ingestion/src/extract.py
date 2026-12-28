@@ -16,7 +16,7 @@ _PIPELINE_SUFFIX = "_extract"
 
 
 def extract(source: Source) -> None:
-    for table, rows in source.records():
+    for table, rows in source.records_by_table():
         write_extracted_file(source.name, table, rows)
 
 

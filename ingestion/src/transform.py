@@ -24,7 +24,7 @@ def _resources(source: Source, loaded: dict[str, list[LoadedRow]]) -> list[DltRe
     resources: list[DltResource] = []
 
     for name, rows in loaded.items():
-        primary_key = source.key(name)
+        primary_key = source.primary_key(name)
         current = _current_rows(rows, primary_key)
         resource = _resource(name, current, primary_key)
         resources.append(resource)

@@ -11,12 +11,12 @@ class RestSource:
         self._spec = spec
         self._keys = keys
 
-    def records(self) -> Iterator[tuple[str, list[dict]]]:
+    def records_by_table(self) -> Iterator[tuple[str, list[dict]]]:
         source = rest_api_source(self._spec)
         for resource in source.resources.values():
             table_name = cast(str, resource.table_name)
             rows = list(resource)
             yield table_name, rows
 
-    def key(self, table: str) -> list[str]:
+    def primary_key(self, table: str) -> list[str]:
         return list(self._keys[table])

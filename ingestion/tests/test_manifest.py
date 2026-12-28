@@ -48,7 +48,7 @@ def test_key_reads_resource_primary_key(tmp_path: Path) -> None:
     path = write_manifest(tmp_path, text)
     manifest = load_manifest(path)
     source = open_source(manifest)
-    assert source.key("public_holidays") == ["date"]
+    assert source.primary_key("public_holidays") == ["date"]
 
 
 def test_missing_primary_key_is_a_validation_error(tmp_path: Path) -> None:
@@ -216,7 +216,7 @@ def test_records_yields_table_rows(tmp_path: Path, holidays_api: str) -> None:
     path = write_manifest(tmp_path, text)
     manifest = load_manifest(path)
     source = open_source(manifest)
-    yielded = source.records()
+    yielded = source.records_by_table()
     records = list(yielded)
     assert records == [("public_holidays", [{"date": "2026-05-17", "localName": "Syttende mai"}])]
 
@@ -246,7 +246,7 @@ spec:
     manifest = load_manifest(path)
     source = open_source(manifest)
     rows = [{"date": "2026-05-17", "localName": "Syttende mai"}]
-    yielded = source.records()
+    yielded = source.records_by_table()
     records = list(yielded)
     assert records == [
         ("public_holidays", rows),
@@ -260,7 +260,7 @@ def test_records_fetch_failure_is_a_dlt_error(tmp_path: Path, missing_api: str) 
     manifest = load_manifest(path)
     source = open_source(manifest)
     with pytest.raises(DltException):
-        records = source.records()
+        records = source.records_by_table()
         list(records)
 
 
@@ -290,7 +290,7 @@ def test_load_filesystem_manifest_returns_a_source(tmp_path: Path) -> None:
     manifest = load_manifest(path)
     source = open_source(manifest)
     assert source.name == "trips"
-    assert source.key("trips") == ["started_at", "start_station_id", "end_station_id"]
+    assert source.primary_key("trips") == ["started_at", "start_station_id", "end_station_id"]
 
 
 @pytest.mark.parametrize(
@@ -339,7 +339,7 @@ def test_filesystem_records_yields_csv_rows(tmp_path: Path) -> None:
     path = write_manifest(tmp_path, text)
     manifest = load_manifest(path)
     source = open_source(manifest)
-    yielded = source.records()
+    yielded = source.records_by_table()
     records = list(yielded)
     assert records == [
         (
@@ -370,7 +370,7 @@ def test_filesystem_records_reads_matching_csv_files(tmp_path: Path) -> None:
     path = write_manifest(tmp_path, text)
     manifest = load_manifest(path)
     source = open_source(manifest)
-    yielded = source.records()
+    yielded = source.records_by_table()
     records = list(yielded)
     assert len(records) == 1
     assert records[0][0] == "trips"
@@ -393,7 +393,7 @@ def test_filesystem_records_keep_empty_description_as_string(tmp_path: Path) -> 
     path = write_manifest(tmp_path, text)
     manifest = load_manifest(path)
     source = open_source(manifest)
-    yielded = source.records()
+    yielded = source.records_by_table()
     records = list(yielded)
     descriptions = []
     for row in records[0][1]:
