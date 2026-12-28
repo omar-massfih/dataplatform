@@ -34,7 +34,7 @@ The stages separate acquiring data, loading it into the warehouse and deciding h
 
 - **Extract** keeps source records in append-only Parquet files. Raw storage provides a durable record of what was received, independent of the warehouse.
 - **Load** appends new file contents to Postgres and records when they were loaded. Keeping this stage separate lets us retry loading without having to retrieve the data from the source again.
-- **Transform** uses the latest loaded row for each primary key to maintain SCD2 history. When values change, it closes the previous version and opens a new one. Downstream models can use both current and historical values without implementing history tracking themselves.
+- **Transform** uses the latest loaded row for each primary key to maintain SCD2 history. Each transform run compares the latest loaded value with the current history row. When values change, it closes that version and opens a new one. Intermediate changes loaded between transform runs are not written as history versions. Downstream models can use the versions observed by transform without implementing history tracking themselves.
 
 Each stage has a different responsibility. For example, changing how a source is accessed should not require rewriting business models or dashboards. Retaining raw files also makes it possible to rebuild warehouse layers without fetching the original data again.
 

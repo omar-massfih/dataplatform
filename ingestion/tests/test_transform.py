@@ -214,6 +214,32 @@ def test_changed_row_closes_previous_version(
     assert closed[2] <= current[2]
 
 
+def test_transform_collapses_changes_between_runs(
+    tmp_path: Path, holidays_api: str, s3_bucket: None, sqlite_db: Path
+) -> None:
+    name = source_name(tmp_path)
+    path = write_manifest(tmp_path, name, holidays_api, primary_key="[date]")
+    manifest = load_manifest(path)
+    source = open_source(manifest)
+    extract(source)
+    load(source)
+    transform(source)
+    HolidaysHandler.local_name = "Intermediate"
+    extract(source)
+    load(source)
+    HolidaysHandler.local_name = "Final"
+    extract(source)
+    load(source)
+    transform(source)
+    rows = transform_rows(sqlite_db, f"{name}_transform")
+    assert len(rows) == 2
+    closed, current = rows
+    assert closed[0:2] == ("2026-05-17", "Syttende mai")
+    assert closed[3] is not None
+    assert current[0:2] == ("2026-05-17", "Final")
+    assert current[3] is None
+
+
 def test_missing_credentials_is_a_warehouse_error(
     tmp_path: Path, holidays_api: str, s3_bucket: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
