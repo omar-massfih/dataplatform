@@ -4,9 +4,9 @@ from generate import (
     load_dbt,
     load_ingestion,
     merged,
+    reconcile_dags,
     render,
     rendered_dags,
-    write_dags,
 )
 
 TEMPLATES = Path(__file__).resolve().parents[1] / "templates"
@@ -78,7 +78,7 @@ def test_dbt_defaults_and_dags_render_asset_schedule(tmp_path: Path) -> None:
     assert 'tags=["dbt"]' in rendered
 
 
-def test_write_dags_writes_one_file_per_entry(tmp_path: Path) -> None:
+def test_reconcile_dags_writes_one_file_per_entry(tmp_path: Path) -> None:
     config_dir = tmp_path / "config"
     output_dir = tmp_path / "dags"
     config_dir.mkdir()
@@ -108,7 +108,7 @@ def test_write_dags_writes_one_file_per_entry(tmp_path: Path) -> None:
         "      - trips_transform\n",
     )
     rendered = rendered_dags(config_dir, TEMPLATES)
-    write_dags(output_dir, rendered)
+    reconcile_dags(output_dir, rendered)
     ingestion = output_dir / "ingest_trips.py"
     dbt = output_dir / "dbt_build.py"
     ingestion_text = ingestion.read_text(encoding="utf-8")
@@ -117,3 +117,14 @@ def test_write_dags_writes_one_file_per_entry(tmp_path: Path) -> None:
     assert dbt_text == rendered["dbt_build.py"]
     assert 'Asset("trips_transform")' in ingestion_text
     assert 'dag_id="dbt_build"' in dbt_text
+
+
+def test_reconcile_dags_removes_obsolete_python_files(tmp_path: Path) -> None:
+    removed = tmp_path / "obsolete.py"
+    removed.write_text("obsolete", encoding="utf-8")
+    retained = tmp_path / "retained.txt"
+    retained.write_text("keep", encoding="utf-8")
+    reconcile_dags(tmp_path, {"current.py": "current"})
+    assert not removed.exists()
+    assert retained.read_text(encoding="utf-8") == "keep"
+    assert (tmp_path / "current.py").read_text(encoding="utf-8") == "current"

@@ -107,7 +107,7 @@ def rendered_dags(config_dir: Path, template_dir: Path) -> dict[str, str]:
     return rendered
 
 
-def write_dags(output_dir: Path, rendered: dict[str, str]) -> None:
+def reconcile_dags(output_dir: Path, rendered: dict[str, str]) -> None:
     output_dir.mkdir(parents=True, exist_ok=True)
     existing = output_dir.glob("*.py")
     for path in existing:
@@ -124,7 +124,7 @@ def generate() -> None:
     template_dir = root / "templates"
     output_dir = root / "dags"
     rendered = rendered_dags(config_dir, template_dir)
-    write_dags(output_dir, rendered)
+    reconcile_dags(output_dir, rendered)
 
 
 def main() -> None:
