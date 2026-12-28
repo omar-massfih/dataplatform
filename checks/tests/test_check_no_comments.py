@@ -156,9 +156,14 @@ def test_git_file_is_skipped(tmp_path: Path) -> None:
     assert check_no_comments.check_tree(tmp_path) == []
 
 
-@pytest.mark.parametrize("name", ["AGENTS.md", "README.md"])
+@pytest.mark.parametrize(
+    "name",
+    ["AGENTS.md", "README.md", ".agents/skills/design-and-implement/SKILL.md"],
+)
 def test_allowed_markdown_is_permitted(tmp_path: Path, name: str) -> None:
-    (tmp_path / name).write_text("# Title\n\nProse is allowed.\n", encoding="utf-8")
+    path = tmp_path / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("# Title\n\nProse is allowed.\n", encoding="utf-8")
     assert check_no_comments.check_tree(tmp_path) == []
 
 

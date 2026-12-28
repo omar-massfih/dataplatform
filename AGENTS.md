@@ -1,5 +1,7 @@
 # Engineering standards
 
+Before changing code, follow the [design-and-implement skill](.agents/skills/design-and-implement/SKILL.md).
+
 - Code is documentation. Extra documentation is not needed.
 - Source and config contain no comments.
 - Source contains no docstrings.
