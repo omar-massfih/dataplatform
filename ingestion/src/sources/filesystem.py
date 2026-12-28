@@ -19,7 +19,7 @@ class FilesystemSource:
         self._table_name = table_name
         self._keys = {table_name: primary_key}
 
-    def records(self) -> Iterator[tuple[str, list[dict]]]:
+    def records_by_table(self) -> Iterator[tuple[str, list[dict]]]:
         if self._bucket_url.startswith("gs://") or self._bucket_url.startswith("gcs://"):
             files = filesystem(
                 bucket_url=self._bucket_url,
@@ -33,5 +33,5 @@ class FilesystemSource:
         records = list(rows)
         yield self._table_name, records
 
-    def key(self, table: str) -> list[str]:
+    def primary_key(self, table: str) -> list[str]:
         return list(self._keys[table])
