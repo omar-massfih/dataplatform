@@ -66,6 +66,7 @@ DOCKER_NAMES = {"Dockerfile", "Containerfile"}
 MAKE_NAMES = {"Makefile", "makefile", "GNUmakefile"}
 MARKDOWN_SUFFIXES = {".md", ".markdown"}
 ALLOWED_MARKDOWN = {
+    ".agents/skills/design-and-implement/SKILL.md",
     "AGENTS.md",
     "README.md",
 }
