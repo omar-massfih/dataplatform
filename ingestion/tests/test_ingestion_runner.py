@@ -8,6 +8,7 @@ from threading import Thread
 import pytest
 from dlt.common.exceptions import DltException
 from dlt.destinations import sqlalchemy
+from dlt.sources.filesystem import FileItem
 from pydantic import ValidationError
 
 from extract import extracted_items, read_extracted_item
@@ -114,14 +115,14 @@ def source_name(tmp_path: Path, prefix: str) -> str:
     return f"{prefix}_{tmp_path.name.replace('-', '_')}"
 
 
-def listed_files(source: Source) -> list[dict]:
+def listed_files(source: Source) -> list[FileItem]:
     files = []
     for item in extracted_items(source.name):
         files.append(item)
     return files
 
 
-def extracted_rows(item: dict) -> list[dict]:
+def extracted_rows(item: FileItem) -> list[dict]:
     rows = []
     for row in read_extracted_item(item):
         rows.append(row.data)

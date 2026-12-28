@@ -1,5 +1,6 @@
 import sqlite3
 from collections.abc import Iterator
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from threading import Thread
@@ -7,9 +8,10 @@ from threading import Thread
 import pytest
 from dlt.common.exceptions import DltException
 from dlt.destinations import sqlalchemy
+from pydantic import ValidationError
 
 from extract import extract
-from load import LOAD_TIMESTAMP_COLUMN, load, loaded_tables
+from load import load, loaded_tables
 from manifest import load_manifest, open_source
 from warehouse import WarehouseError
 
@@ -134,7 +136,7 @@ def loaded_count(path: Path, dataset: str) -> int:
 def loaded_stamps(path: Path, dataset: str) -> list[str]:
     db = path.with_name(f"{path.stem}__{dataset}.db")
     with sqlite3.connect(db) as conn:
-        rows = conn.execute(f"select {LOAD_TIMESTAMP_COLUMN} from public_holidays").fetchall()
+        rows = conn.execute("select loaded_at from public_holidays").fetchall()
         stamps = []
         for (stamp,) in rows:
             text = str(stamp)
@@ -233,10 +235,26 @@ def test_loaded_tables_returns_loaded_rows(
     rows = loaded["public_holidays"]
     pairs = []
     for row in rows:
-        pairs.append((row["date"], row["local_name"]))
+        pairs.append((row.values["date"], row.values["local_name"]))
     assert pairs == ROWS
-    assert all(row[LOAD_TIMESTAMP_COLUMN] for row in rows)
-    assert all(not key.startswith("_dlt") for row in rows for key in row)
+    assert all(isinstance(row.loaded_at, datetime) for row in rows)
+    assert all("loaded_at" not in row.values for row in rows)
+    assert all(not key.startswith("_dlt") for row in rows for key in row.values)
+
+
+def test_loaded_tables_rejects_invalid_loaded_timestamp(
+    tmp_path: Path, holidays_api: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    name = source_name(tmp_path)
+    path = write_manifest(tmp_path, name, holidays_api)
+    manifest = load_manifest(path)
+    source = open_source(manifest)
+    monkeypatch.setattr(
+        "load.read_dataset",
+        lambda pipeline_name, dataset_name: {"public_holidays": [{"loaded_at": "invalid"}]},
+    )
+    with pytest.raises(ValidationError, match="loaded_at"):
+        loaded_tables(source)
 
 
 def test_loaded_tables_returns_no_tables_before_load(
@@ -276,7 +294,7 @@ def test_load_keeps_nested_columns_on_the_parent_table(
     for table in loaded:
         tables.append(table)
     assert tables == ["public_holidays"]
-    row = loaded["public_holidays"][0]
+    row = loaded["public_holidays"][0].values
     assert "area" in row
     assert "area__type" not in row
     assert "area__coordinates" not in row

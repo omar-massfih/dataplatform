@@ -1,5 +1,6 @@
 import pytest
 from dlt.common.exceptions import DltException
+from dlt.sources.filesystem import FileItem
 
 from extract import extracted_items, read_extracted_item, write_extracted_file
 
@@ -9,14 +10,14 @@ ROWS = [
 ]
 
 
-def listed_files(source: str) -> list[dict]:
+def listed_files(source: str) -> list[FileItem]:
     files = []
     for item in extracted_items(source):
         files.append(item)
     return files
 
 
-def extracted_rows(item: dict) -> list[dict]:
+def extracted_rows(item: FileItem) -> list[dict]:
     rows = []
     for row in read_extracted_item(item):
         rows.append(row.data)

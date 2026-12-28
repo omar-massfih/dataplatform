@@ -256,6 +256,7 @@ def test_transform_keeps_nested_columns_on_the_parent_table(
         tables.append(table)
     assert tables == ["public_holidays"]
     row = transformed["public_holidays"][0]
+    assert "loaded_at" not in row
     assert "area" in row
     assert "area__type" not in row
     assert "area__coordinates" not in row

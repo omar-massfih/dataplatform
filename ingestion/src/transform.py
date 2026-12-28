@@ -1,7 +1,7 @@
 import dlt
 from dlt.sources import DltResource
 
-from load import LOAD_TIMESTAMP_COLUMN, loaded_tables
+from load import LoadedRow, loaded_tables
 from sources.source import Source
 from warehouse import write_dataset
 
@@ -20,7 +20,7 @@ def transform(source: Source) -> None:
     write_dataset(name, name, resources)
 
 
-def _resources(source: Source, loaded: dict[str, list[dict]]) -> list[DltResource]:
+def _resources(source: Source, loaded: dict[str, list[LoadedRow]]) -> list[DltResource]:
     resources: list[DltResource] = []
 
     for name, rows in loaded.items():
@@ -32,27 +32,28 @@ def _resources(source: Source, loaded: dict[str, list[dict]]) -> list[DltResourc
     return resources
 
 
-def _current_rows(rows: list[dict], primary_key: list[str]) -> list[dict]:
-    latest: dict[tuple[object, ...], dict] = {}
+def _current_rows(rows: list[LoadedRow], primary_key: list[str]) -> list[LoadedRow]:
+    latest: dict[tuple[object, ...], LoadedRow] = {}
 
     for row in rows:
-        key = tuple(row[column] for column in primary_key)
+        key = tuple(row.values[column] for column in primary_key)
         current = latest.get(key)
-        if current is None or row[LOAD_TIMESTAMP_COLUMN] >= current[LOAD_TIMESTAMP_COLUMN]:
+        if current is None or row.loaded_at >= current.loaded_at:
             latest[key] = row
 
     values = latest.values()
     return list(values)
 
 
-def _resource(name: str, rows: list[dict], primary_key: list[str]) -> DltResource:
+def _resource(name: str, rows: list[LoadedRow], primary_key: list[str]) -> DltResource:
     @dlt.resource(
         name=f"{name}_loaded",
-        incremental=dlt.sources.incremental(LOAD_TIMESTAMP_COLUMN, range_start="open"),
+        incremental=dlt.sources.incremental("loaded_at", range_start="open"),
         max_table_nesting=0,
     )
     def loaded() -> object:
-        yield from rows
+        for row in rows:
+            yield {"loaded_at": row.loaded_at, "values": row.values}
 
     @dlt.transformer(
         data_from=loaded,
@@ -66,6 +67,6 @@ def _resource(name: str, rows: list[dict], primary_key: list[str]) -> DltResourc
         max_table_nesting=0,
     )
     def transformed(row: dict) -> object:
-        yield {key: value for key, value in row.items() if key != LOAD_TIMESTAMP_COLUMN}
+        yield row["values"]
 
     return transformed()
