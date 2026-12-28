@@ -1,10 +1,10 @@
-from dataclasses import dataclass
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
 import dlt
 from dlt.sources import DltResource
 from dlt.sources.filesystem import FileItem
+from pydantic import BaseModel, ConfigDict
 
 from extract import extracted_files, extracted_items, read_extracted_item
 from sources import Source
@@ -14,8 +14,9 @@ _LOAD_TIMESTAMP_COLUMN = "loaded_at"
 _PIPELINE_SUFFIX = "_load"
 
 
-@dataclass(frozen=True)
-class LoadedRow:
+class LoadedRow(BaseModel):
+    model_config = ConfigDict(frozen=True, strict=True)
+
     loaded_at: datetime
     values: dict
 

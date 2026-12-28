@@ -8,6 +8,7 @@ from threading import Thread
 import pytest
 from dlt.common.exceptions import DltException
 from dlt.destinations import sqlalchemy
+from pydantic import ValidationError
 
 from extract import extract
 from load import load, loaded_tables
@@ -239,6 +240,21 @@ def test_loaded_tables_returns_loaded_rows(
     assert all(isinstance(row.loaded_at, datetime) for row in rows)
     assert all("loaded_at" not in row.values for row in rows)
     assert all(not key.startswith("_dlt") for row in rows for key in row.values)
+
+
+def test_loaded_tables_rejects_invalid_loaded_timestamp(
+    tmp_path: Path, holidays_api: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    name = source_name(tmp_path)
+    path = write_manifest(tmp_path, name, holidays_api)
+    manifest = load_manifest(path)
+    source = open_source(manifest)
+    monkeypatch.setattr(
+        "load.read_dataset",
+        lambda pipeline_name, dataset_name: {"public_holidays": [{"loaded_at": "invalid"}]},
+    )
+    with pytest.raises(ValidationError, match="loaded_at"):
+        loaded_tables(source)
 
 
 def test_loaded_tables_returns_no_tables_before_load(
