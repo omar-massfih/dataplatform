@@ -2,7 +2,7 @@ import dlt
 from dlt.sources import DltResource
 
 from load import LoadedRow, loaded_tables
-from sources import Source
+from sources.source import Source
 from warehouse import write_dataset
 
 VALID_FROM_COLUMN = "valid_from"

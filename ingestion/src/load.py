@@ -7,7 +7,7 @@ from dlt.sources.filesystem import FileItem
 from pydantic import BaseModel, ConfigDict
 
 from extract import extracted_files, extracted_items, read_extracted_item
-from sources import Source
+from sources.source import Source
 from warehouse import read_dataset, write_dataset
 
 _LOAD_TIMESTAMP_COLUMN = "loaded_at"
