@@ -7,7 +7,7 @@ import pytest
 from dlt.common.exceptions import DltException
 from dlt.sources.filesystem import FileItem
 
-from extract import extract, extracted_items, read_extracted_item
+from extract import extract, list_extracted_files, read_extracted_rows
 from manifest import load_manifest, open_source
 from sources.source import Source
 
@@ -90,14 +90,14 @@ def missing_api() -> Iterator[str]:
 
 def listed_files(source: Source) -> list[FileItem]:
     files = []
-    for item in extracted_items(source.name):
+    for item in list_extracted_files(source.name):
         files.append(item)
     return files
 
 
 def extracted_rows(item: FileItem) -> list[dict]:
     rows = []
-    for row in read_extracted_item(item):
+    for row in read_extracted_rows(item):
         rows.append(row.data)
     return rows
 

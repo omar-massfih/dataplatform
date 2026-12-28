@@ -2,7 +2,7 @@ import pytest
 from dlt.common.exceptions import DltException
 from dlt.sources.filesystem import FileItem
 
-from extract import extracted_items, read_extracted_item, write_extracted_file
+from extract import list_extracted_files, read_extracted_rows, write_extracted_file
 
 ROWS = [
     {"date": "2026-05-17", "local_name": "Syttende mai"},
@@ -12,14 +12,14 @@ ROWS = [
 
 def listed_files(source: str) -> list[FileItem]:
     files = []
-    for item in extracted_items(source):
+    for item in list_extracted_files(source):
         files.append(item)
     return files
 
 
 def extracted_rows(item: FileItem) -> list[dict]:
     rows = []
-    for row in read_extracted_item(item):
+    for row in read_extracted_rows(item):
         rows.append(row.data)
     return rows
 
