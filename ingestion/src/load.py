@@ -6,7 +6,7 @@ from dlt.sources import DltResource
 from dlt.sources.filesystem import FileItem
 from pydantic import BaseModel, ConfigDict
 
-from extract import extracted_files, extracted_items, read_extracted_item
+from extract import incremental_extracted_files, list_extracted_files, read_extracted_rows
 from sources.source import Source
 from warehouse import read_dataset, write_dataset
 
@@ -22,7 +22,7 @@ class LoadedRow(BaseModel):
 
 
 def load(source: Source) -> None:
-    items = extracted_items(source.name)
+    items = list_extracted_files(source.name)
     if not items:
         return
 
@@ -53,7 +53,7 @@ def _loaded_rows(rows: list[dict]) -> list[LoadedRow]:
 
 
 def _rows(source: str, loaded_at: datetime) -> DltResource:
-    files = extracted_files(source)
+    files = incremental_extracted_files(source)
 
     @dlt.transformer(
         data_from=files,
@@ -62,7 +62,7 @@ def _rows(source: str, loaded_at: datetime) -> DltResource:
         max_table_nesting=0,
     )
     def rows(item: FileItem) -> object:
-        for row in read_extracted_item(item):
+        for row in read_extracted_rows(item):
             row.data[_LOAD_TIMESTAMP_COLUMN] = loaded_at
             yield row
 

@@ -26,7 +26,7 @@ def test_allowed_current_import(tmp_path: Path) -> None:
     findings = findings_for(
         tmp_path,
         "ingestion/src/load.py",
-        "from extract import extracted_items\n",
+        "from extract import list_extracted_files\n",
     )
     assert findings == []
 
